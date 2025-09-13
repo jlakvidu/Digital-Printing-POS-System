@@ -148,7 +148,7 @@ const filteredProductReturns = computed(() => {
         case 'custom':
           const start = customStartDate.value ? new Date(customStartDate.value) : null
           const end = customEndDate.value ? new Date(customEndDate.value) : null
-          
+
           if (start && end) {
             // Set end date to end of day
             end.setHours(23, 59, 59, 999)
@@ -166,7 +166,7 @@ const filteredProductReturns = computed(() => {
     let valueA, valueB
     switch (sortField.value) {
       case 'id':
-        return sortDirection.value === 'asc' 
+        return sortDirection.value === 'asc'
           ? parseInt(a.id) - parseInt(b.id)
           : parseInt(b.id) - parseInt(a.id)
       case 'date':
@@ -357,6 +357,7 @@ const viewReturnDetails = (item) => {
 // Format date
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
+  // Use toLocaleString to show local date and time
   const date = new Date(dateString)
   return date.toLocaleDateString('en-US', {
     year: 'numeric',
@@ -369,9 +370,11 @@ const formatDate = (dateString) => {
 const formatTime = (dateString) => {
   if (!dateString) return 'N/A'
   const date = new Date(dateString)
+  // Show hours, minutes, and seconds for clarity
   return date.toLocaleTimeString('en-US', {
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    second: '2-digit'
   })
 }
 </script>
@@ -379,19 +382,19 @@ const formatTime = (dateString) => {
 <template>
   <div class="min-h-screen bg-gradient-to-br from-[#0f172a] to-[#1e293b] text-white font-sans">
     <div class="fixed left-0 top-0 w-2 h-full z-[55] hover-trigger" @mouseenter="showSidebar"></div>
-    
+
     <!-- Conditionally render sidebar based on admin status -->
-    <SidebarCashier 
+    <SidebarCashier
       v-if="!isAdmin"
-      :isVisible="isSidebarVisible" 
-      @closeSidebar="closeSidebar" 
+      :isVisible="isSidebarVisible"
+      @closeSidebar="closeSidebar"
     />
     <Sidebar
       v-else
       :isVisible="isSidebarVisible"
       @closeSidebar="closeSidebar"
     />
-    
+
     <Header @toggleSidebar="toggleSidebar" />
 
     <div class="w-full p-4 lg:p-8 pt-28 lg:pt-28">
@@ -406,19 +409,19 @@ const formatTime = (dateString) => {
               </h1>
               <p class="text-gray-400 text-sm mt-1">View and manage product return records efficiently</p>
             </div>
-            
+
             <div class="flex items-center gap-3 w-full md:w-auto">
               <div class="relative flex-1 md:w-64">
-                <input 
-                  type="text" 
-                  v-model="searchQuery" 
+                <input
+                  type="text"
+                  v-model="searchQuery"
                   placeholder="Search returns..."
-                  class="bg-[#1e293b] border border-[#334155] rounded-lg pl-10 pr-4 py-2.5 w-full focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/30 text-white placeholder-gray-500" 
+                  class="bg-[#1e293b] border border-[#334155] rounded-lg pl-10 pr-4 py-2.5 w-full focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/30 text-white placeholder-gray-500"
                 />
                 <Search class="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
               </div>
-              
-              <button 
+
+              <button
                 @click="toggleFilterPanel"
                 class="p-2.5 bg-[#1e293b] border border-[#334155] rounded-lg hover:bg-[#263244] transition-colors flex items-center justify-center"
                 :class="{ 'bg-[#3b82f6]/20 border-[#3b82f6]/50': isFilterPanelOpen }"
@@ -426,9 +429,9 @@ const formatTime = (dateString) => {
               >
                 <Filter class="w-5 h-5" :class="{ 'text-[#3b82f6]': isFilterPanelOpen }" />
               </button>
-              
-              <button 
-                @click="openExportModal" 
+
+              <button
+                @click="openExportModal"
                 :disabled="selectedReturns.length === 0"
                 :class="[
                   'p-2.5 rounded-lg transition-colors flex items-center justify-center gap-2 text-sm font-medium',
@@ -447,7 +450,7 @@ const formatTime = (dateString) => {
       </header>
 
       <!-- Filter Panel -->
-      <div 
+      <div
         v-if="isFilterPanelOpen"
         class="bg-[#1a2234]/95 border-b border-[#334155] py-5 animate-slide-down shadow-lg backdrop-blur-sm"
       >
@@ -457,8 +460,8 @@ const formatTime = (dateString) => {
               <div>
                 <label class="block text-sm text-gray-400 mb-1.5 font-medium" for="date-filter">Date Range</label>
                 <div class="relative">
-                  <select 
-                    id="date-filter" 
+                  <select
+                    id="date-filter"
                     v-model="selectedDateRange"
                     class="appearance-none bg-[#1e293b] border border-[#334155] rounded-lg pl-4 pr-10 py-2.5 w-full focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/30 text-white"
                   >
@@ -469,7 +472,7 @@ const formatTime = (dateString) => {
                   <Calendar class="absolute right-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
                 </div>
               </div>
-              
+
               <!-- Custom date range inputs -->
               <div v-if="selectedDateRange === 'custom'" class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -497,15 +500,15 @@ const formatTime = (dateString) => {
                 </div>
               </div>
             </div>
-            
+
             <div class="flex gap-3">
-              <button 
+              <button
                 @click="resetFilters"
                 class="py-2.5 px-4 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors text-sm font-medium text-white"
               >
                 Reset
               </button>
-              <button 
+              <button
                 @click="toggleFilterPanel"
                 :disabled="!!customDateError"
                 class="py-2.5 px-4 bg-[#3b82f6] hover:bg-[#2563eb] rounded-lg transition-colors text-sm font-medium text-white disabled:opacity-60 disabled:cursor-not-allowed"
@@ -588,10 +591,10 @@ const formatTime = (dateString) => {
                   {{ filteredProductReturns.length }} items found
                 </div>
               </div>
-              
+
               <div class="flex items-center gap-3">
                 <div class="relative">
-                  <select 
+                  <select
                     v-model="itemsPerPage"
                     class="appearance-none bg-[#1e293b] border border-[#334155] rounded-lg pl-4 pr-10 py-2 text-sm w-24 focus:outline-none focus:ring-1 focus:ring-[#3b82f6]/30 text-white"
                     aria-label="Rows per page"
@@ -613,18 +616,18 @@ const formatTime = (dateString) => {
                 <tr class="bg-gradient-to-r from-[#1e293b]/70 to-[#1e293b]/50 text-gray-400 text-sm">
                   <th class="py-3 px-4 text-left">
                     <div class="flex items-center">
-                      <input 
-                        type="checkbox" 
+                      <input
+                        type="checkbox"
                         @change="selectAllReturns"
                         :checked="selectedReturns.length === paginatedProductReturns.length && paginatedProductReturns.length > 0"
                         class="rounded border-gray-600 text-[#3b82f6] focus:ring-[#3b82f6]/30 bg-gray-700 w-4 h-4"
-                        aria-label="Select all returns" 
+                        aria-label="Select all returns"
                       />
                     </div>
                   </th>
                   <th class="py-3 px-4 text-left">
-                    <button 
-                      @click="toggleSort('id')" 
+                    <button
+                      @click="toggleSort('id')"
                       class="flex items-center gap-1 hover:text-white transition-colors"
                       aria-label="Sort by Return ID"
                     >
@@ -633,7 +636,7 @@ const formatTime = (dateString) => {
                     </button>
                   </th>
                   <th class="py-3 px-4 text-left">
-                    <button 
+                    <button
                       @click="toggleSort('product')"
                       class="flex items-center gap-1 hover:text-white transition-colors"
                       aria-label="Sort by Product Name"
@@ -643,7 +646,7 @@ const formatTime = (dateString) => {
                     </button>
                   </th>
                   <th class="py-3 px-4 text-left">
-                    <button 
+                    <button
                       @click="toggleSort('quantity')"
                       class="flex items-center gap-1 hover:text-white transition-colors"
                       aria-label="Sort by Quantity"
@@ -655,7 +658,7 @@ const formatTime = (dateString) => {
                   <th class="py-3 px-4 text-left">Reason</th>
                   <th class="py-3 px-4 text-left">Returned By</th>
                   <th class="py-3 px-4 text-left">
-                    <button 
+                    <button
                       @click="toggleSort('date')"
                       class="flex items-center gap-1 hover:text-white transition-colors"
                       aria-label="Sort by Date"
@@ -680,18 +683,18 @@ const formatTime = (dateString) => {
                     <p class="text-sm mt-1">Try changing your search or filter criteria</p>
                   </td>
                 </tr>
-                <tr 
-                  v-for="item in paginatedProductReturns" 
+                <tr
+                  v-for="item in paginatedProductReturns"
                   :key="item.id"
                   class="border-t border-[#334155]/30 hover:bg-[#1e293b]/50 transition-colors duration-200"
                 >
                   <td class="py-4 px-4">
-                    <input 
-                      type="checkbox" 
+                    <input
+                      type="checkbox"
                       :checked="selectedReturns.includes(item.id)"
                       @change="toggleReturnSelection(item.id)"
                       class="rounded border-gray-600 text-[#3b82f6] focus:ring-[#3b82f6]/30 bg-gray-700 w-4 h-4"
-                      :aria-label="`Select return ${item.id}`" 
+                      :aria-label="`Select return ${item.id}`"
                     />
                   </td>
                   <td class="py-4 px-4 font-medium text-[#4dabf7]">{{ item.id }}</td>
@@ -713,14 +716,13 @@ const formatTime = (dateString) => {
                   <td class="py-4 px-4">
                     <div class="flex flex-col">
                       <span>{{ formatDate(item.return_date) }}</span>
-                      <span class="text-xs text-gray-400 mt-1">{{ formatTime(item.return_date) }}</span>
                     </div>
                   </td>
                   <td class="py-4 px-4">
                     <div class="flex items-center justify-center gap-2">
-                      <button 
+                      <button
                         @click="viewReturnDetails(item)"
-                        class="p-1.5 hover:bg-[#334155] rounded-lg transition-colors group" 
+                        class="p-1.5 hover:bg-[#334155] rounded-lg transition-colors group"
                         title="View Details"
                         aria-label="View return details"
                       >
@@ -743,21 +745,21 @@ const formatTime = (dateString) => {
             {{ Math.min(currentPage * itemsPerPage, filteredProductReturns.length) }} of
             {{ filteredProductReturns.length }} product returns
           </div>
-          
+
           <div class="flex items-center gap-2">
-            <button 
-              @click="currentPage--" 
+            <button
+              @click="currentPage--"
               :disabled="currentPage === 1"
               class="p-2 rounded-lg bg-[#1e293b] border border-[#334155] text-gray-400 hover:bg-[#263244] transition-colors"
               aria-label="Previous page"
             >
               <ChevronLeft class="w-5 h-5" />
             </button>
-            
+
             <div class="flex items-center">
-              <button 
-                v-for="page in Math.min(totalPages, 5)" 
-                :key="page" 
+              <button
+                v-for="page in Math.min(totalPages, 5)"
+                :key="page"
                 @click="currentPage = page"
                 :class="[
                   'w-10 h-10 rounded-lg transition-colors text-sm font-medium ml-1',
@@ -771,9 +773,9 @@ const formatTime = (dateString) => {
                 {{ page }}
               </button>
             </div>
-            
-            <button 
-              @click="currentPage++" 
+
+            <button
+              @click="currentPage++"
               :disabled="currentPage === totalPages"
               class="p-2 rounded-lg bg-[#1e293b] border border-[#334155] text-gray-400 hover:bg-[#263244] transition-colors"
               aria-label="Next page"
@@ -789,34 +791,34 @@ const formatTime = (dateString) => {
         <div class="absolute inset-0 bg-black/60 backdrop-blur-[6px]" @click="isExportModalOpen = false"></div>
         <div class="relative bg-gradient-to-b from-[#1a2234] to-[#161d2b] rounded-2xl shadow-2xl border border-[#334155]/50 w-full max-w-md p-8 z-10 animate-slide-up">
           <div class="absolute top-4 right-4">
-            <button 
-              @click="isExportModalOpen = false" 
-              class="p-2 hover:bg-[#334155]/30 rounded-full transition-colors group" 
+            <button
+              @click="isExportModalOpen = false"
+              class="p-2 hover:bg-[#334155]/30 rounded-full transition-colors group"
               aria-label="Close export modal"
             >
               <X class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" />
             </button>
           </div>
-          
+
           <div class="mb-6">
             <h2 class="text-2xl font-bold bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent">Export Product Returns</h2>
             <p class="text-gray-400 mt-2 text-sm">Export the selected returns to PDF format</p>
           </div>
-          
+
           <div class="space-y-6">
             <div class="p-4 bg-[#1e293b]/50 rounded-xl border border-[#334155]/50">
               <div class="text-sm text-gray-400">Selected Items</div>
               <div class="text-2xl font-bold text-white mt-1">{{ selectedReturns.length }} items</div>
             </div>
-            
+
             <div class="flex gap-3 pt-4">
-              <button 
+              <button
                 @click="isExportModalOpen = false"
                 class="flex-1 py-3 px-4 bg-[#1e293b] hover:bg-[#263244] border border-[#334155]/50 rounded-xl transition-all duration-300 text-sm font-medium text-gray-300"
               >
                 Cancel
               </button>
-              <button 
+              <button
                 @click="exportProductReturns"
                 class="flex-1 py-3 px-4 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 text-sm font-medium text-white shadow-lg shadow-blue-500/25"
                 :disabled="isLoading"
@@ -836,15 +838,15 @@ const formatTime = (dateString) => {
         <div class="relative bg-gradient-to-br from-[#1a2234] via-[#161d2b] to-[#1a2234] rounded-2xl shadow-2xl border border-[#334155]/50 w-full max-w-3xl p-8 z-10 animate-slide-up max-h-[90vh] overflow-auto custom-scrollbar">
           <!-- Header -->
           <div class="absolute top-6 right-6 flex gap-2">
-            <button 
-              @click="isDetailModalOpen = false" 
+            <button
+              @click="isDetailModalOpen = false"
               class="p-2.5 bg-[#1e293b]/80 hover:bg-[#263244] border border-[#334155] rounded-lg transition-all duration-300 group"
               aria-label="Close details"
             >
               <X class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" />
             </button>
           </div>
-          
+
           <div class="mb-8">
             <div class="inline-flex items-center px-3 py-1.5 bg-blue-500/10 rounded-full mb-4">
               <span class="text-blue-400 text-sm font-medium">Product Return Details</span>
@@ -861,7 +863,7 @@ const formatTime = (dateString) => {
               </div>
             </div>
           </div>
-          
+
           <div class="space-y-6">
             <!-- Info Grid -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -885,7 +887,7 @@ const formatTime = (dateString) => {
                   </div>
                 </div>
               </div>
-              
+
               <!-- Return Details Card -->
               <div class="bg-[#1e293b]/40 backdrop-blur-sm rounded-xl border border-[#334155]/50 overflow-hidden">
                 <div class="p-5 border-b border-[#334155]/50">
@@ -910,7 +912,7 @@ const formatTime = (dateString) => {
                 </div>
               </div>
             </div>
-            
+
             <!-- Return Reason Card -->
             <div class="bg-[#1e293b]/40 backdrop-blur-sm rounded-xl border border-[#334155]/50 overflow-hidden">
               <div class="p-5 border-b border-[#334155]/50">

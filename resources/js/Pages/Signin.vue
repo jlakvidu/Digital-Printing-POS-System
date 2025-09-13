@@ -1,6 +1,6 @@
 <script setup>
 import Button from '@/Components/Button.vue'
-import { ref, onUnmounted, computed, onMounted } from 'vue'
+import { ref, onUnmounted, computed, onMounted, nextTick } from 'vue'
 import { connection } from '@/api/axios'
 import Swal from 'sweetalert2'
 import { router, usePage } from '@inertiajs/vue3'
@@ -142,6 +142,12 @@ const animationFrame = ref(null)
 // Animation setup
 onMounted(() => {
   startAnimation()
+
+  const rememberedEmail = localStorage.getItem('remembered_email')
+  if (rememberedEmail) {
+    email.value = rememberedEmail
+    rememberMe.value = true
+  }
 })
 
 onUnmounted(() => {
@@ -233,6 +239,20 @@ const loginError = ref('')
 const emailError = ref('')
 const passwordError = ref('')
 
+// Remember Me
+const rememberMe = ref(false)
+
+// On mount, check if remembered email exists
+onMounted(() => {
+  startAnimation()
+  const rememberedEmail = localStorage.getItem('remembered_email')
+  if (rememberedEmail) {
+    email.value = rememberedEmail
+    rememberMe.value = true
+  }
+})
+
+// Validation functions
 const validateEmail = () => {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
   if (!email.value) {
@@ -264,6 +284,7 @@ const isFormValid = computed(() => {
   return email.value && password.value && !emailError.value && !passwordError.value
 })
 
+// Login handler
 const handleLogin = async (event) => {
   event.preventDefault()
   loginError.value = ''
@@ -288,6 +309,14 @@ const handleLogin = async (event) => {
       localStorage.setItem('token', response.data.token)
       localStorage.setItem('user', JSON.stringify(response.data.user))
       localStorage.setItem('isAdmin', String(response.data['is-admin']))
+      // Store last login time
+      localStorage.setItem('last_login', new Date().toLocaleString())
+      // Remember Me logic
+      if (rememberMe.value) {
+        localStorage.setItem('remembered_email', email.value)
+      } else {
+        localStorage.removeItem('remembered_email')
+      }
 
       if (response.data['is-admin']) {
         router.visit('/dashboard')
@@ -512,13 +541,33 @@ const handleResendCode = async () => {
     resendLoading.value = false
   }
 }
+
+// Add ref for scrollable container
+const rightContentRef = ref(null)
+
+// Scroll functions
+const scrollRightContent = (direction) => {
+  const el = rightContentRef.value
+  if (!el) return
+  const scrollAmount = 100 // px per click
+  if (direction === 'up') {
+    el.scrollBy({ top: -scrollAmount, behavior: 'smooth' })
+  } else {
+    el.scrollBy({ top: scrollAmount, behavior: 'smooth' })
+  }
+}
 </script>
 
 <template>
   <div class="min-h-screen flex items-center justify-center" style="background-color: #242424;">
     <div class="grid lg:grid-cols-2 w-full h-screen">
+      <!-- Right side (image and welcome) with scroll and buttons -->
       <div class="hidden lg:flex flex-col justify-between p-12 relative overflow-hidden h-screen" style="background-color: #050A24;">
-        <div class="relative z-10 flex flex-col">
+        <div
+          ref="rightContentRef"
+          class="relative z-10 flex flex-col overflow-y-auto custom-scrollbar"
+          style="max-height: 90vh; scroll-behavior: smooth;"
+        >
           <div>
             <h1 class="text-3xl font-bold text-white mb-8">Weads Horana Pvt Ltd</h1>
             <img
@@ -536,6 +585,27 @@ const handleResendCode = async () => {
               </p>
             </div>
           </div>
+        </div>
+        <!-- Professional Scroll buttons -->
+        <div class="absolute right-8 top-1/2 flex flex-col gap-4 z-30" style="transform: translateY(-50%);">
+          <button
+            @click="scrollRightContent('up')"
+            class="scroll-btn"
+            aria-label="Scroll up"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 7v10m0 0l-5-5m5 5l5-5" />
+            </svg>
+          </button>
+          <button
+            @click="scrollRightContent('down')"
+            class="scroll-btn"
+            aria-label="Scroll down"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 17V7m0 0l-5 5m5-5l5 5" />
+            </svg>
+          </button>
         </div>
         <div class="absolute inset-0 bg-gradient-to-br from-blue-600/20 to-transparent"></div>
       </div>
@@ -652,6 +722,7 @@ const handleResendCode = async () => {
                     id="remember"
                     type="checkbox"
                     class="h-4 w-4 rounded bg-gray-800 border-gray-700 text-blue-600 focus:ring-blue-500"
+                    v-model="rememberMe"
                   />
                   <label for="remember" class="ml-2 block text-sm text-gray-300">
                     Remember me
@@ -1080,5 +1151,43 @@ const handleResendCode = async () => {
   100% {
     transform: translateY(0px) translateX(0px);
   }
+}
+
+/* Custom scrollbar for right content */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #374151;
+  border-radius: 4px;
+}
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #374151 #1e293b;
+}
+
+/* Professional Scroll buttons */
+.scroll-btn {
+  @apply flex items-center justify-center rounded-full shadow-xl transition-all duration-200;
+  background: rgba(30, 41, 59, 0.55);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(59, 130, 246, 0.15);
+  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.18);
+  width: 3.2rem;
+  height: 3.2rem;
+  color: #fff;
+  outline: none;
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+.scroll-btn:hover, .scroll-btn:focus {
+  background: rgba(59, 130, 246, 0.7);
+  box-shadow: 0 12px 32px 0 rgba(59, 130, 246, 0.25);
+  transform: translateY(-2px) scale(1.07);
+  color: #fff;
+}
+.scroll-btn:active {
+  background: rgba(59, 130, 246, 0.9);
+  transform: scale(0.97);
 }
 </style>

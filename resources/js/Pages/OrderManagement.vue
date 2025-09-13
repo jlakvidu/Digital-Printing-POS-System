@@ -139,10 +139,34 @@ const orders = ref([])
 const isLoading = ref(false)
 const isUpdating = ref(false) // Add this line to fix the error
 
+// --- Add returnedProductsMap to track returned products per order ---
+const returnedProductsMap = ref({})
+
+// --- Add returnedQuantitiesMap to track returned quantities per product per order ---
+const returnedQuantitiesMap = ref({})
+
+// --- Fetch product returns and build returnedQuantitiesMap ---
+const fetchReturnedProducts = async () => {
+  try {
+    const response = await connection.get('/product-returns')
+    // Build a map: { [orderId]: { [productId]: totalReturnedQty } }
+    const map = {}
+    for (const ret of response.data.data) {
+      if (!map[ret.sale_id]) map[ret.sale_id] = {}
+      if (!map[ret.sale_id][ret.product_id]) map[ret.sale_id][ret.product_id] = 0
+      map[ret.sale_id][ret.product_id] += Number(ret.quantity)
+    }
+    returnedQuantitiesMap.value = map
+  } catch (e) {
+    returnedQuantitiesMap.value = {}
+  }
+}
+
 // Update fetchOrders to use correct payment_type and status
 const fetchOrders = async () => {
   isLoading.value = true
   try {
+    await fetchReturnedProducts()
     const response = await connection.get('/sales')
     console.log('API Response:', response.data)
     // Sort orders by ID before mapping
@@ -159,6 +183,19 @@ const fetchOrders = async () => {
         paymentStatusType = 'ADVANCE_PAYMENT'
       }
 
+      // Add check_details if payment_type is CHECK and check_payments exists
+      let checkDetails = null
+      if (order.payment_type === 'CHECK' && order.check_payments && order.check_payments.length > 0) {
+        // Use the first check payment record (or adapt if multiple checks per order)
+        const check = order.check_payments[0]
+        checkDetails = {
+          bank_name: check.bank_name,
+          check_number: check.check_number,
+          check_date: check.check_date,
+          amount: check.amount,
+          remarks: check.remarks
+        }
+      }
       return {
         id: order.id,
         customer_id: order.customer_id,
@@ -170,7 +207,7 @@ const fetchOrders = async () => {
         } : null,
         cashier_id: order.cashier_id,
         date: order.time,
-        items: order.product_sales?.length || 0,
+        items: order.product_sales?.reduce((sum, ps) => sum + Number(ps.quantity), 0) || 0,
         total: order.amount,
         // Map backend status (1=completed, 2=pending/partial)
         status: order.status === 1 ? 'completed' : (order.status === 2 ? 'pending' : 'unknown'),
@@ -200,7 +237,8 @@ const fetchOrders = async () => {
         cart_discount: order.cart_discount || 0,
         product_discounts_total: order.product_discounts_total || 0,
         total_discount_amount: order.total_discount_amount || 0,
-        subtotal: order.product_sales?.reduce((sum, ps) => sum + (ps.price * ps.quantity), 0) || 0
+        subtotal: order.product_sales?.reduce((sum, ps) => sum + (ps.price * ps.quantity), 0) || 0,
+        check_details: checkDetails,
       }
     })
   } catch (error) {
@@ -368,7 +406,7 @@ const filteredOrders = computed(() => {
 
     switch (sortField.value) {
       case 'id':
-        return sortDirection.value === 'asc' 
+        return sortDirection.value === 'asc'
           ? parseInt(a.id) - parseInt(b.id)
           : parseInt(b.id) - parseInt(a.id)
       case 'date':
@@ -636,7 +674,11 @@ const exportOrders = async () => {
 }
 
 const viewOrderDetails = (order) => {
-  currentOrderDetail.value = order
+  // Clone order and filter out returned products
+  currentOrderDetail.value = {
+    ...order,
+    products: getNonReturnedProducts(order)
+  }
   isDetailModalOpen.value = true
 }
 
@@ -766,7 +808,7 @@ const printOrderDetails = () => {
           <h1>Order Details</h1>
           <p>Hardware Supply Store</p>
         </div>
-        
+
         <div class="order-info">
           <div class="order-info-box">
             <h2>Order Information</h2>
@@ -777,7 +819,7 @@ const printOrderDetails = () => {
             <p><strong>Status:</strong> <span class="status-badge status-${currentOrderDetail.value.status}">${currentOrderDetail.value.status}</span></p>
             <p><strong>Payment Method:</strong> ${currentOrderDetail.value.payment}</p>
           </div>
-          
+
           <div class="order-info-box">
             <h2>Customer Information</h2>
             <p><strong>Customer ID:</strong> ${currentOrderDetail.value.customer_id || 'N/A'}</p>
@@ -786,7 +828,7 @@ const printOrderDetails = () => {
             <p><strong>Phone:</strong> ${currentOrderDetail.value.customer ? currentOrderDetail.value.customer.phone : 'N/A'}</p>
           </div>
         </div>
-        
+
         <h2>Order Items</h2>
         <table>
           <thead>
@@ -802,7 +844,7 @@ const printOrderDetails = () => {
             ${productsHtml}
           </tbody>
         </table>
-        
+
         <div class="totals">
           <div class="total-row">
             <span>Subtotal:</span>
@@ -817,12 +859,12 @@ const printOrderDetails = () => {
             <span>Rs. ${(currentOrderDetail.total * 1.05).toLocaleString()}</span>
           </div>
         </div>
-        
+
         <div class="footer">
           <p>Thank you for your business!</p>
           <p>For any questions, please contact us at support@hardwaresupply.com</p>
         </div>
-        
+
         <div class="no-print" style="text-align: center; margin-top: 30px;">
           <button onclick="window.print();" style="padding: 10px 20px; background: #3B82F6; color: white; border: none; border-radius: 5px; cursor: pointer;">
             Print Order Details
@@ -1038,21 +1080,42 @@ const getStatusIcon = (status) => {
   }
 }
 
-const openUpdateModal = (order) => {
-  editingOrder.value = JSON.parse(JSON.stringify(order)) // Create a copy
-  isUpdateModalOpen.value = true
-}
+// Add a computed to check if all items are unavailable for return
+const isAllItemsReturned = computed(() => {
+  // If all selectedItems have max_quantity === 0, disable the return button
+  return selectedItems.value.every(item => item.max_quantity === 0)
+})
 
+// When opening the return modal, ensure max_quantity is up-to-date
 const openReturnModal = (order) => {
   returningOrder.value = order
-  selectedItems.value = order.products.map(p => ({
-    product_id: p.id,
-    name: p.name,
-    max_quantity: p.quantity,
-    quantity: 0,
-    reason: ''
-  }))
+
+  // Calculate max_quantity = original quantity - returned quantity
+  selectedItems.value = order.products.map(p => {
+    const returnedQty =
+      (returnedQuantitiesMap.value[order.id] && returnedQuantitiesMap.value[order.id][p.id])
+        ? returnedQuantitiesMap.value[order.id][p.id]
+        : 0
+    return {
+      product_id: p.id,
+      name: p.name,
+      max_quantity: Math.max(0, p.quantity - returnedQty),
+      quantity: 0,
+      reason: ''
+    }
+  })
   isReturnModalOpen.value = true
+}
+
+// --- Helper to check if all items in an order are fully returned ---
+const isOrderFullyReturned = (order) => {
+  const returnedMap = returnedQuantitiesMap.value[order.id]
+  if (!returnedMap) return false
+  // If every product's quantity is fully returned, return true
+  return order.products.every(p => {
+    const returnedQty = returnedMap[p.id] || 0
+    return p.quantity <= returnedQty
+  })
 }
 
 const validateReturnQuantity = (item) => {
@@ -1077,7 +1140,7 @@ const validateReturnQuantity = (item) => {
       severity: 'error'
     }
   }
-  return { 
+  return {
     valid: true,
     message: `${item.quantity} of ${item.max_quantity} items selected`,
     severity: 'success'
@@ -1088,7 +1151,7 @@ const validateReturnQuantity = (item) => {
 const submitReturn = async () => {
   try {
     const itemsToReturn = selectedItems.value.filter(item => item.quantity > 0)
-    
+
     // Add validation check
     const invalidItems = selectedItems.value
       .filter(item => item.quantity > 0)
@@ -1101,7 +1164,7 @@ const submitReturn = async () => {
     if (invalidItems.length > 0) {
       Swal.fire({
         title: 'Invalid Quantities',
-        html: invalidItems.map(({ item, validation }) => 
+        html: invalidItems.map(({ item, validation }) =>
           `<p>• ${item.name}: ${validation.message}</p>`
         ).join(''),
         icon: 'error',
@@ -1138,6 +1201,9 @@ const submitReturn = async () => {
       })
 
       isReturnModalOpen.value = false
+      isDetailModalOpen.value = false // <-- Close order details modal after return
+      isUpdateModalOpen.value = false // <-- Optionally close update modal too
+      await fetchReturnedProducts() // <-- Refresh returned quantities
       await fetchOrders() // Refresh orders list
 
       Swal.fire({
@@ -1175,6 +1241,17 @@ const calculateTotal = (order) => {
   return subtotal - discountAmount;
 };
 
+// --- Helper to filter out returned products for display ---
+const getNonReturnedProducts = (order) => {
+  // If all quantity is returned, hide the product
+  const returnedMap = returnedQuantitiesMap.value[order.id]
+  if (!returnedMap) return order.products
+  return order.products.filter(p => {
+    const returnedQty = returnedMap[p.id] || 0
+    return p.quantity > returnedQty
+  })
+}
+
 </script>
 
 <template>
@@ -1182,10 +1259,10 @@ const calculateTotal = (order) => {
     <div class="fixed left-0 top-0 w-2 h-full z-[55] hover-trigger" @mouseenter="showSidebar"></div>
 
     <!-- Conditionally render sidebar based on admin status -->
-    <SidebarCashier 
+    <SidebarCashier
       v-if="!isAdmin"
-      :isVisible="isSidebarVisible" 
-      @closeSidebar="closeSidebar" 
+      :isVisible="isSidebarVisible"
+      @closeSidebar="closeSidebar"
     />
     <Sidebar
       v-else
@@ -1258,16 +1335,16 @@ const calculateTotal = (order) => {
                   <div v-if="selectedDateRange === 'custom'" class="grid grid-cols-2 gap-3">
                     <div>
                       <label class="block text-xs text-gray-400 mb-1">Start Date</label>
-                      <input 
-                        type="date" 
+                      <input
+                        type="date"
                         v-model="customStartDate"
                         class="bg-[#1e293b] border border-[#334155] rounded-lg px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/30 text-white text-sm [color-scheme:dark]"
                       >
                     </div>
                     <div>
                       <label class="block text-xs text-gray-400 mb-1">End Date</label>
-                      <input 
-                        type="date" 
+                      <input
+                        type="date"
                         v-model="customEndDate"
                         :min="customStartDate"
                         class="bg-[#1e293b] border border-[#334155] rounded-lg px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/30 text-white text-sm [color-scheme:dark]"
@@ -1498,7 +1575,7 @@ const calculateTotal = (order) => {
                       <div class="flex flex-col">
                         <div class="flex items-center gap-2">
                           <span>{{ order.customer ? order.customer.name : 'Walk-in Customer' }}</span>
-                          <span v-if="!order.customer" 
+                          <span v-if="!order.customer"
                             class="px-1.5 py-0.5 text-[10px] font-medium bg-yellow-500/20 text-yellow-400 rounded-full">
                             WALK-IN
                           </span>
@@ -1536,8 +1613,12 @@ const calculateTotal = (order) => {
                         <Edit class="w-4 h-4 text-yellow-400 group-hover:text-yellow-300" />
                       </button>
                       <button @click="openReturnModal(order)"
-                        class="p-1.5 hover:bg-[#334155] rounded-lg transition-colors group" title="Return Order"
-                        aria-label="Return order">
+                        class="p-1.5 hover:bg-[#334155] rounded-lg transition-colors group"
+                        title="Return Order"
+                        aria-label="Return order"
+                        :disabled="isOrderFullyReturned(order)"
+                        :class="isOrderFullyReturned(order) ? 'opacity-50 cursor-not-allowed' : ''"
+                      >
                         <RotateCcw class="w-4 h-4 text-purple-400 group-hover:text-purple-300" />
                       </button>
                     </div>
@@ -1618,7 +1699,7 @@ const calculateTotal = (order) => {
                       <div class="flex flex-col">
                         <div class="flex items-center gap-2">
                           <span>{{ order.customer ? order.customer.name : 'Walk-in Customer' }}</span>
-                          <span v-if="!order.customer" 
+                          <span v-if="!order.customer"
                             class="px-1.5 py-0.5 text-[10px] font-medium bg-yellow-500/20 text-yellow-400 rounded-full">
                             WALK-IN
                           </span>
@@ -1656,8 +1737,12 @@ const calculateTotal = (order) => {
                         <Edit class="w-4 h-4 text-yellow-400 group-hover:text-yellow-300" />
                       </button>
                       <button @click="openReturnModal(order)"
-                        class="p-1.5 hover:bg-[#334155] rounded-lg transition-colors group" title="Return Order"
-                        aria-label="Return order">
+                        class="p-1.5 hover:bg-[#334155] rounded-lg transition-colors group"
+                        title="Return Order"
+                        aria-label="Return order"
+                        :disabled="isOrderFullyReturned(order)"
+                        :class="isOrderFullyReturned(order) ? 'opacity-50 cursor-not-allowed' : ''"
+                      >
                         <RotateCcw class="w-4 h-4 text-purple-400 group-hover:text-purple-300" />
                       </button>
                     </div>
@@ -1708,15 +1793,16 @@ const calculateTotal = (order) => {
       <div v-if="isExportModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" @click="isExportModalOpen = false"></div>
 
-        <div
-          class="relative bg-[#1a2234] rounded-lg shadow-xl border border-[#334155] w-full max-w-md p-6 z-10 animate-scale-in">
-          <div class="flex justify-between items-center mb-5">
-            <h2 class="text-xl font-bold text-gray-200">Export Orders</h2>
-            <button @click="isExportModalOpen = false" class="p-1.5 hover:bg-gray-700/50 rounded-full transition-colors"
-              aria-label="Close export modal">
-              <X class="w-5 h-5" />
-            </button>
-          </div>
+        <div>
+  <button
+    @click="isExportModalOpen = false"
+    class="p-1.5 hover:bg-gray-700/50 rounded-full transition-colors"
+    aria-label="Close export modal"
+  >
+    <X class="w-5 h-5" />
+  </button>
+</div>
+
 
           <div class="mb-5">
             <div class="text-sm text-gray-400 mb-1">Selected Orders</div>
@@ -1851,9 +1937,9 @@ const calculateTotal = (order) => {
           <div v-if="currentOrderDetail.payment === 'CHECK' && currentOrderDetail.check_details" class="mb-6">
             <h3 class="text-sm font-medium text-gray-400 mb-2">Check Payment Details</h3>
             <div class="bg-[#1e293b] rounded-lg p-4 border border-[#334155] space-y-2">
-              <div><span class="text-gray-400">Bank Name:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.bankName || currentOrderDetail.check_details.bank_name }}</span></div>
-              <div><span class="text-gray-400">Check Number:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.checkNumber || currentOrderDetail.check_details.check_number }}</span></div>
-              <div><span class="text-gray-400">Check Date:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.checkDate || currentOrderDetail.check_details.check_date }}</span></div>
+              <div><span class="text-gray-400">Bank Name:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.bank_name }}</span></div>
+              <div><span class="text-gray-400">Check Number:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.check_number }}</span></div>
+              <div><span class="text-gray-400">Check Date:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.check_date }}</span></div>
               <div><span class="text-gray-400">Amount:</span> <span class="ml-2 text-white">Rs. {{ currentOrderDetail.check_details.amount }}</span></div>
               <div v-if="currentOrderDetail.check_details.remarks"><span class="text-gray-400">Remarks:</span> <span class="ml-2 text-white">{{ currentOrderDetail.check_details.remarks }}</span></div>
             </div>
@@ -1907,7 +1993,7 @@ const calculateTotal = (order) => {
                 <span class="text-gray-400">Subtotal</span>
                 <span class="text-white font-medium">Rs. {{ currentOrderDetail.subtotal?.toLocaleString() }}</span>
               </div>
-              <div v-if="currentOrderDetail.discount > 0" 
+              <div v-if="currentOrderDetail.discount > 0"
                   class="flex justify-between items-center pb-3 border-b border-[#334155]/50">
                 <div class="flex items-center gap-2">
                   <span class="text-gray-400">Discount</span>
@@ -1956,18 +2042,18 @@ const calculateTotal = (order) => {
             <div>
               <label class="flex items-center gap-2 text-sm text-gray-400 mb-1.5">
                 Customer ID
-                <span v-if="!editingOrder.customer_id" 
+                <span v-if="!editingOrder.customer_id"
                   class="px-1.5 py-0.5 text-[10px] font-medium bg-yellow-500/20 text-yellow-400 rounded-full">
                   WALK-IN CUSTOMER
                 </span>
               </label>
               <div class="relative">
-                <input type="text" 
+                <input type="text"
                   v-model="editingOrder.customer_id"
                   :placeholder="editingOrder.customer_id ? '' : 'Walk-in Customer'"
                   class="bg-[#1e293b] border border-[#334155] rounded-lg pl-4 pr-10 py-2.5 w-full focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/30 text-white"
                 >
-                <div v-if="!editingOrder.customer_id" 
+                <div v-if="!editingOrder.customer_id"
                   class="absolute right-3 top-1/2 transform -translate-y-1/2 flex items-center gap-2">
                   <span class="text-xs text-yellow-400">Walk-in</span>
                   <AlertCircle class="w-4 h-4 text-yellow-400" />
@@ -1979,7 +2065,7 @@ const calculateTotal = (order) => {
                   <div class="flex-1">
                     <p class="text-sm text-yellow-400 font-medium">Walk-in Customer Order</p>
                     <p class="text-xs text-gray-400 mt-1">
-                      This order was created for a walk-in customer without a registered account. 
+                      This order was created for a walk-in customer without a registered account.
                       You can add a customer ID if they register later.
                     </p>
                   </div>
@@ -2008,8 +2094,8 @@ const calculateTotal = (order) => {
           <div>
             <label class="block text-sm text-gray-400 mb-1.5">Discount (%)</label>
             <div class="flex items-center gap-2">
-              <input 
-                type="number" 
+              <input
+                type="number"
                 v-model="editingOrder.discount"
                 min="0"
                 max="100"
@@ -2044,7 +2130,7 @@ const calculateTotal = (order) => {
                   <tr v-for="(product, index) in editingOrder.products" :key="index"
                     class="border-b border-[#334155]/50">
                     <td class="py-3 px-4">
-                      <input 
+                      <input
                         type="text"
                         v-model="product.name"
                         readonly
@@ -2053,7 +2139,7 @@ const calculateTotal = (order) => {
                       >
                     </td>
                     <td class="py-3 px-4 text-center">
-                      <input 
+                      <input
                         type="number"
                         v-model="product.quantity"
                         min="1"
@@ -2062,7 +2148,7 @@ const calculateTotal = (order) => {
                       >
                     </td>
                     <td class="py-3 px-4 text-right">
-                      <input 
+                      <input
                         type="number"
                         v-model="product.price"
                         min="0"
@@ -2074,7 +2160,7 @@ const calculateTotal = (order) => {
                       Rs. {{ (product.price * product.quantity).toLocaleString() }}
                     </td>
                     <td class="py-3 px-4 text-center">
-                      <input 
+                      <input
                         type="number"
                         v-model="product.width_inch"
                         min="0"
@@ -2083,7 +2169,7 @@ const calculateTotal = (order) => {
                       >
                     </td>
                     <td class="py-3 px-4 text-center">
-                      <input 
+                      <input
                         type="number"
                         v-model="product.height_inch"
                         min="0"
@@ -2092,7 +2178,7 @@ const calculateTotal = (order) => {
                       >
                     </td>
                     <td class="py-3 px-4 text-center">
-                      <input 
+                      <input
                         type="number"
                         v-model="product.area_sqm"
                         min="0"
@@ -2109,7 +2195,7 @@ const calculateTotal = (order) => {
                       >
                     </td>
                     <td class="py-3 px-4 text-center">
-                      <button 
+                      <button
                         @click="editingOrder.products.splice(index, 1)"
                         class="p-1.5 hover:bg-red-500/20 text-red-400 rounded-lg transition-colors"
                         title="Remove item"
@@ -2153,11 +2239,21 @@ const calculateTotal = (order) => {
                 <p class="text-sm text-gray-400 mt-1">Order #{{ returningOrder.id }}</p>
               </div>
             </div>
-            <button @click="isReturnModalOpen = false" 
+            <button @click="isReturnModalOpen = false"
               class="p-2 hover:bg-[#334155] rounded-lg transition-colors"
               aria-label="Close modal">
               <X class="w-5 h-5" />
             </button>
+          </div>
+
+          <!-- Alert if all items are already returned -->
+          <div v-if="selectedItems.every(item => item.max_quantity === 0)" class="my-6">
+            <div class="flex items-center gap-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg px-4 py-3">
+              <AlertCircle class="w-5 h-5 text-yellow-400" />
+              <span class="text-yellow-300 font-medium">
+                All items in this order have already been fully returned.
+              </span>
+            </div>
           </div>
 
           <!-- Return Items -->
@@ -2196,7 +2292,7 @@ const calculateTotal = (order) => {
                     <div>
                       <label class="block text-sm text-gray-400 mb-2">Return Quantity</label>
                       <div class="relative">
-                        <input 
+                        <input
                           type="number"
                           v-model="item.quantity"
                           :max="item.max_quantity"
@@ -2210,7 +2306,7 @@ const calculateTotal = (order) => {
                           ]"
                         >
                         <div class="absolute right-3 top-1/2 -translate-y-1/2">
-                          <component 
+                          <component
                             :is="item.quantity ? (validateReturnQuantity(item).valid ? CheckCircle : XCircle) : AlertCircle"
                             class="w-4 h-4"
                             :class="[
@@ -2222,10 +2318,10 @@ const calculateTotal = (order) => {
                           />
                         </div>
                       </div>
-                      
+
                       <!-- Validation Message -->
                       <div class="min-h-[20px] mt-2">
-                        <div v-if="item.quantity" 
+                        <div v-if="item.quantity"
                           class="flex items-center gap-1.5 text-xs"
                           :class="{
                             'text-emerald-400': validateReturnQuantity(item).valid,
@@ -2240,7 +2336,7 @@ const calculateTotal = (order) => {
                     <!-- Right Column - Return Reason -->
                     <div>
                       <label class="block text-sm text-gray-400 mb-2">Return Reason</label>
-                      <input 
+                      <input
                         type="text"
                         v-model="item.reason"
                         class="w-full bg-[#1e293b] border border-[#334155] rounded-lg px-3 py-2.5 text-sm text-white transition-all duration-300
@@ -2259,7 +2355,7 @@ const calculateTotal = (order) => {
                   <!-- Progress Bar -->
                   <div class="mt-4">
                     <div class="h-1 bg-[#334155] rounded-full overflow-hidden">
-                      <div 
+                      <div
                         class="h-full transition-all duration-300"
                         :class="{
                           'bg-emerald-400': validateReturnQuantity(item).valid,
@@ -2279,16 +2375,16 @@ const calculateTotal = (order) => {
 
           <!-- Footer -->
           <div class="flex justify-end gap-3 pt-6 border-t border-[#334155] mt-6">
-            <button 
+            <button
               @click="isReturnModalOpen = false"
               class="px-4 py-2.5 bg-[#334155] hover:bg-[#3f4b5e] rounded-lg transition-all duration-300 text-sm font-medium text-white"
             >
               Cancel
             </button>
-            <button 
+            <button
               @click="submitReturn"
-              :disabled="isProcessingReturn"
-              class="min-w-[140px] px-4 py-2.5 bg-purple-500 hover:bg-purple-600 disabled:bg-purple-500/50 
+              :disabled="isProcessingReturn || selectedItems.every(item => item.max_quantity === 0)"
+              class="min-w-[140px] px-4 py-2.5 bg-purple-500 hover:bg-purple-600 disabled:bg-purple-500/50
                 disabled:cursor-not-allowed rounded-lg transition-all duration-300 text-sm font-medium text-white
                 flex items-center justify-center gap-2"
             >
@@ -2300,7 +2396,6 @@ const calculateTotal = (order) => {
         </div>
       </div>
     </div>
-  </div>
 </template>
 
 <style scoped>

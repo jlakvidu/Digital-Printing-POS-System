@@ -71,6 +71,16 @@ const navigateToCustomers = () => {
 const isSidebarVisible = ref(false)
 const isPaymentModalOpen = ref(false)
 const isReceiptVisible = ref(false)
+// Add this ref to store advance payment details for the last completed order
+const lastAdvancePaymentDetails = ref({
+  isAdvance: false,
+  advanceAmount: 0,
+  remainingBalance: 0,
+  paymentStatus: 'FULL_PAYMENT',
+  paymentMethod: 'CASH',
+  chequeDetails: null // <-- Add this property
+})
+
 const selectedPaymentMethod = ref('CASH') // Change default payment method
 const orderItems = ref([]) // Fix: Ensure orderItems is initialized as an array
 const searchQuery = ref('')
@@ -122,8 +132,8 @@ onMounted(() => {
   invoiceNumber.value = Math.floor(10000 + Math.random() * 90000).toString()
   transactionId.value = '00000' + Math.floor(1000 + Math.random() * 9000).toString()
 
-  const now = new Date()
-  currentDate.value = `${now.toLocaleString('default', { month: 'long' })} ${now.getDate()}, ${now.getFullYear()}`
+  // Use Sri Lankan time for currentDate
+  currentDate.value = getSriLankaDateString();
 })
 
 const beforeUnmount = () => {
@@ -436,13 +446,6 @@ const getUserData = () => {
   }
 }
 
-const updateProductStock = (productId, quantity) => {
-  const product = products.value.find(p => p.id === productId)
-  if (product) {
-    product.stock -= quantity
-  }
-}
-
 const isAdvancePayment = ref(false)
 const advanceAmount = ref(0)
 const remainingBalance = computed(() => total.value - advanceAmount.value)
@@ -460,6 +463,41 @@ const formatCurrency = (amount) => {
   }).format(amount)
 }
 
+// Helper to get Sri Lankan time as a Date object and formatted string
+function getSriLankaDateObj() {
+  // Get current time in Asia/Colombo
+  const now = new Date();
+  // Convert to Asia/Colombo time string, then back to Date object
+  const slTimeString = now.toLocaleString('en-US', { timeZone: 'Asia/Colombo' });
+  return new Date(slTimeString);
+}
+function getSriLankaDateString() {
+  // Display as "June 10, 2024, 10:30 AM"
+  const now = getSriLankaDateObj();
+  return now.toLocaleString('en-GB', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+function getSriLankaISOString() {
+  // For backend: ISO string in Asia/Colombo
+  const now = getSriLankaDateObj();
+  // Format as YYYY-MM-DDTHH:mm:ss.sssZ (local time, not UTC)
+  const pad = n => n.toString().padStart(2, '0');
+  const year = now.getFullYear();
+  const month = pad(now.getMonth() + 1);
+  const day = pad(now.getDate());
+  const hour = pad(now.getHours());
+  const min = pad(now.getMinutes());
+  const sec = pad(now.getSeconds());
+  return `${year}-${month}-${day}T${hour}:${min}:${sec}`;
+}
+
 const handleAdvancePayment = async () => {
   try {
     isProcessingOrder.value = true;
@@ -469,7 +507,8 @@ const handleAdvancePayment = async () => {
     }
 
     const salesData = {
-      time: new Date().toISOString(),
+      // Use Sri Lankan time for backend
+      time: getSriLankaISOString(),
       status: 2, // 2 for partially paid
       payment_type: selectedPaymentMethod.value,
       amount: total.value,
@@ -501,6 +540,17 @@ const handleAdvancePayment = async () => {
     if (response.status === 201) {
       orderId.value = response.data.data.id;
       isPaymentModalOpen.value = false;
+
+      // Store advance payment details for invoice, including payment method and cheque details
+      lastAdvancePaymentDetails.value = {
+        isAdvance: true,
+        advanceAmount: advanceAmount.value,
+        remainingBalance: remainingBalance.value,
+        paymentStatus: paymentStatus.value,
+        paymentMethod: selectedPaymentMethod.value,
+        chequeDetails: selectedPaymentMethod.value === 'CHECK' ? { ...checkDetails.value } : null // <-- Add this
+      };
+
       // Reset advance/check fields after payment
       isAdvancePayment.value = false
       advanceAmount.value = 0
@@ -566,7 +616,8 @@ const completeOrder = async () => {
     }
 
     const salesData = {
-      time: new Date().toISOString(),
+      // Use Sri Lankan time for backend
+      time: getSriLankaISOString(),
       status: isAdvancePayment.value ? 2 : 1,
       payment_type: selectedPaymentMethod.value,
       amount: total.value,
@@ -598,15 +649,26 @@ const completeOrder = async () => {
     console.log('Order Response:', response.data);
 
     if (response.status === 201) {
-      // Update local stock after successful order
-      orderItems.value.forEach(item => {
-        updateProductStock(item.id, item.quantity);
-      });
+      // Remove local stock update on order placement
+      // orderItems.value.forEach(item => {
+      //   updateProductStock(item.id, item.quantity);
+      // });
 
       // Assign the actual order ID from the backend response
       orderId.value = response.data.data.id;
 
       isPaymentModalOpen.value = false;
+
+      // Store full payment details for invoice, including payment method and cheque details
+      lastAdvancePaymentDetails.value = {
+        isAdvance: false,
+        advanceAmount: total.value,
+        remainingBalance: 0,
+        paymentStatus: 'FULL_PAYMENT',
+        paymentMethod: selectedPaymentMethod.value,
+        chequeDetails: selectedPaymentMethod.value === 'CHECK' ? { ...checkDetails.value } : null // <-- Add this
+      };
+
       // Reset advance/check fields after payment
       isAdvancePayment.value = false
       advanceAmount.value = 0
@@ -660,10 +722,12 @@ const completeOrder = async () => {
 };
 
 const printReceipt = () => {
-  const element = document.getElementById('receipt-content')
+  const receipt = document.getElementById('receipt-content');
+  if (!receipt) return;
+
   const opt = {
     margin: [10, 10, 10, 10],
-    filename: `order-${orderId.value}.pdf`, // Use orderId for filename
+    filename: `invoice-${invoiceNumber.value}.pdf`,
     image: { type: 'jpeg', quality: 1 },
     html2canvas: {
       scale: 2,
@@ -675,18 +739,41 @@ const printReceipt = () => {
       format: 'a4',
       orientation: 'portrait'
     }
-  }
+  };
 
-  // Set the real order ID in the content
-  const orderIdElement = document.querySelector('.order-id-placeholder')
-  const originalOrderId = orderIdElement.innerText
-  orderIdElement.innerText = orderId.value
+  html2pdf().set(opt).from(receipt).save();
+};
 
-  html2pdf().set(opt).from(element).save().then(() => {
-    // Restore the original order ID after saving the PDF
-    orderIdElement.innerText = originalOrderId
-  })
-}
+// Replace printInvoiceDialog with this function:
+const printInvoiceDialog = () => {
+  const receipt = document.getElementById('receipt-content');
+  if (!receipt) return;
+
+  // Create a temporary print area
+  const printArea = document.createElement('div');
+  printArea.id = 'print-area-temp';
+  printArea.style.position = 'fixed';
+  printArea.style.top = '0';
+  printArea.style.left = '0';
+  printArea.style.width = '100vw';
+  printArea.style.height = '100vh';
+  printArea.style.background = 'white';
+  printArea.style.zIndex = '99999';
+  printArea.innerHTML = receipt.innerHTML;
+  document.body.appendChild(printArea);
+
+  // Hide everything except print area
+  const originalBodyChildren = Array.from(document.body.children).filter(child => child !== printArea);
+  originalBodyChildren.forEach(child => child.style.display = 'none');
+
+  window.print();
+
+  // Restore after print
+  setTimeout(() => {
+    document.body.removeChild(printArea);
+    originalBodyChildren.forEach(child => child.style.display = '');
+  }, 100);
+};
 
 const closeReceipt = () => {
   isReceiptVisible.value = false
@@ -785,8 +872,8 @@ onMounted(async () => {
   invoiceNumber.value = Math.floor(10000 + Math.random() * 90000).toString()
   transactionId.value = '00000' + Math.floor(1000 + Math.random() * 9000).toString()
 
-  const now = new Date()
-  currentDate.value = `${now.toLocaleString('default', { month: 'long' })} ${now.getDate()}, ${now.getFullYear()}`
+  // Use Sri Lankan time for currentDate
+  currentDate.value = getSriLankaDateString();
 })
 
 const isCustomerModalOpen = ref(false)
@@ -806,7 +893,7 @@ const filteredCustomers = computed(() => {
 const selectCustomer = (customer) => {
   selectedCustomer.value = customer
   customerName.value = customer.name
-  isCustomerModalOpen.value = false
+  isCustomerModalOpen = false
 }
 
 const clearSelectedCustomer = () => {
@@ -844,21 +931,62 @@ const checkDetails = ref({
 
 const showCheckForm = computed(() => selectedPaymentMethod.value === 'CHECK')
 
-// Add this method after other methods
+// Sri Lankan bank names (add more as needed)
+const sriLankaBanks = [
+  'Bank of Ceylon', 'People\'s Bank', 'Commercial Bank', 'Sampath Bank', 'Hatton National Bank',
+  'Seylan Bank', 'NDB Bank', 'DFCC Bank', 'Nations Trust Bank', 'Union Bank', 'Pan Asia Bank',
+  'Cargills Bank', 'Amana Bank', 'HSBC', 'Standard Chartered', 'Citibank'
+];
+
+// Validation error refs
+const checkBankNameError = ref('');
+const checkNumberError = ref('');
+
+// Validate Sri Lankan bank name (either exact match or allow partial match, case-insensitive)
+function validateBankName(name) {
+  if (!name) return false;
+  const lower = name.trim().toLowerCase();
+  return sriLankaBanks.some(bank => bank.toLowerCase() === lower || lower.includes(bank.toLowerCase()));
+}
+
+// Validate Sri Lankan cheque number (6 digits)
+function validateCheckNumber(number) {
+  return /^\d{6}$/.test(number.trim());
+}
+
+// Enhanced check payment submit handler
 const handleCheckPaymentSubmit = () => {
-  if (!checkDetails.value.bankName || !checkDetails.value.checkNumber) {
+  checkBankNameError.value = '';
+  checkNumberError.value = '';
+
+  if (!checkDetails.value.bankName) {
+    checkBankNameError.value = 'Bank name is required';
+  } else if (!validateBankName(checkDetails.value.bankName)) {
+    checkBankNameError.value = 'Enter a valid Sri Lankan bank name';
+  }
+
+  if (!checkDetails.value.checkNumber) {
+    checkNumberError.value = 'Cheque number is required';
+  } else if (!validateCheckNumber(checkDetails.value.checkNumber)) {
+    checkNumberError.value = 'Cheque number must be 6 digits (Sri Lanka format)';
+  }
+
+  if (checkBankNameError.value || checkNumberError.value) {
     Swal.fire({
-      title: 'Missing Details',
-      text: 'Please fill in all required fields',
+      title: 'Invalid Cheque Details',
+      html: `<div style="color:#fff;">
+        ${checkBankNameError.value ? `<div>${checkBankNameError.value}</div>` : ''}
+        ${checkNumberError.value ? `<div>${checkNumberError.value}</div>` : ''}
+      </div>`,
       icon: 'warning',
       background: '#1e293b',
       color: '#ffffff'
-    })
-    return
+    });
+    return;
   }
 
   // Store check details and proceed with payment
-  completeOrder()
+  completeOrder();
 }
 
 // Modify the watch section to handle check amount
@@ -996,23 +1124,6 @@ watch(() => showCheckForm.value, async (show) => {
                     <div class="bg-gray-700/50 text-gray-300 text-xs px-2 py-1 rounded-full flex items-center gap-1">
                       <component :is="getCategoryIcon(mapProductToCategory(product.name.toLowerCase()))" class="w-3 h-3" />
                       <span>{{ getCategoryName(mapProductToCategory(product.name.toLowerCase())) }}</span>
-                    </div>
-
-                    <!-- Stock Indicator with updated styling -->
-                    <div :class="[
-                      'text-xs px-2 py-1 rounded-full flex items-center gap-1',
-                      {
-                        'bg-red-500/20 text-red-400': product.stock === 0,
-                        'bg-yellow-500/20 text-yellow-400': product.stock > 0 && product.stock < 20,
-                        'bg-green-500/20 text-green-400': product.stock >= 20
-                      }
-                    ]">
-                      <Layers class="w-3 h-3" />
-                      <span>
-                        {{ product.stock === 0 ? 'Out of Stock' :
-                           product.stock < 20 ? `Low Stock: ${product.stock}` :
-                           `In Stock: ${product.stock}` }}
-                      </span>
                     </div>
                   </div>
 
@@ -1333,7 +1444,15 @@ watch(() => showCheckForm.value, async (show) => {
                     'CHECK': FileText,
                     'ONLINE': FileText
                   }[method]" class="w-5 h-5" />
-                  <span class="text-sm">{{ method }}</span>
+                  <span class="text-sm">
+                    {{
+                      method === 'CASH' ? 'Cash'
+                      : method === 'CARD' ? 'Card'
+                      : method === 'CHECK' ? 'Cheque'
+                      : method === 'ONLINE' ? 'Online'
+                      : method
+                    }}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1352,62 +1471,61 @@ watch(() => showCheckForm.value, async (show) => {
                 </div>
               </label>
 
-              <transition name="fade">
-                <div v-if="isAdvancePayment" class="mt-4 space-y-4">
-                  <div>
-                    <label class="text-sm text-gray-400 mb-2 block">Advance Amount</label>
-                    <div class="relative">
-                      <input
-                        type="number"
-                        v-model="advanceAmount"
-                        :max="total"
-                        class="w-full bg-gray-600/50 border border-gray-500 rounded-lg px-3 py-2 text-white"
-                        @input="advanceAmount = Math.min(Math.max(0, advanceAmount), total)"
-                      />
-                      <div class="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">
-                        {{ ((advanceAmount / total) * 100).toFixed(0) }}%
+                <transition name="fade">
+                  <div v-if="isAdvancePayment" class="mt-4 space-y-4">
+                    <div>
+                      <label class="text-sm text-gray-400 mb-2 block">Advance Amount</label>
+                      <div class="relative">
+                        <input
+                          type="number"
+                          v-model="advanceAmount"
+                          :max="total"
+                          class="w-full bg-gray-600/50 border border-gray-500 rounded-lg px-3 py-2 text-white"
+                          @input="advanceAmount = Math.min(Math.max(0, advanceAmount), total)"
+                        />
+                        <div class="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">
+                          {{ ((advanceAmount / total) * 100).toFixed(0) }}%
+                        </div>
                       </div>
-                    </div>
 
-                    <!-- Payment Progress Bar -->
-                    <div class="mt-2 bg-gray-600 rounded-full h-2 overflow-hidden">
-                      <div class="bg-blue-500 h-full transition-all duration-300"
-                           :style="{ width: `${(advanceAmount / total) * 100}%` }">
+                      <!-- Payment Progress Bar -->
+                      <div class="mt-2 bg-gray-600 rounded-full h-2 overflow-hidden">
+                        <div class="bg-blue-500 h-full transition-all duration-300"
+                             :style="{ width: `${(advanceAmount / total) * 100}%` }">
+                        </div>
                       </div>
-                    </div>
 
-                    <!-- Payment Breakdown -->
-                    <div class="mt-4 space-y-2 text-sm">
-                      <div class="flex justify-between text-gray-400">
-                        <span>Advance Payment:</span>
-                        <span class="text-blue-400">{{ formatCurrency(advanceAmount) }}</span>
-                      </div>
-                      <div class="flex justify-between text-gray-400">
-                        <span>Remaining Balance:</span>
-                        <span class="text-yellow-400">{{ formatCurrency(remainingBalance) }}</span>
-                      </div>
-                      <div class="flex justify-between text-gray-400 pt-2 border-t border-gray-600">
-                        <span>Payment Status:</span>
-                        <span :class="{
-                          'text-green-400': paymentStatus === 'PAID',
-                          'text-yellow-400': paymentStatus === 'PARTIALLY_PAID',
-                          'text-red-400': paymentStatus === 'PENDING'
-                        }">
-                          {{ paymentStatus.replace('_', ' ') }}
-                        </span>
+                      <!-- Payment Breakdown -->
+                      <div class="mt-4 space-y-2 text-sm">
+                        <div class="flex justify-between text-gray-400">
+                          <span>Advance Payment:</span>
+                          <span class="text-blue-400">{{ formatCurrency(advanceAmount) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-400">
+                          <span>Remaining Balance:</span>
+                          <span class="text-yellow-400">{{ formatCurrency(remainingBalance) }}</span>
+                        </div>
+                        <div class="flex justify-between text-gray-400 pt-2 border-t border-gray-600">
+                          <span>Payment Status:</span>
+                          <span :class="{
+                            'text-green-400': paymentStatus === 'PAID',
+                            'text-yellow-400': paymentStatus === 'PARTIALLY_PAID',
+                            'text-red-400': paymentStatus === 'PENDING'
+                          }">
+                            {{ paymentStatus.replace('_', ' ') }}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              </transition>
+                </transition>
             </div>
           </div>
 
           <!-- Add this inside your payment modal, after the payment method selection -->
           <transition name="fade">
             <div v-if="showCheckForm" class="mt-4 bg-gray-700/30 rounded-lg p-4 space-y-4">
-              <div class="text-sm font-medium text-gray-300 mb-2">Check Payment Details</div>
-
+              <div class="text-sm font-medium text-gray-300 mb-2">Cheque Payment Details</div>
               <div class="space-y-3">
                 <div>
                   <label class="block text-sm text-gray-400 mb-1">Bank Name</label>
@@ -1418,21 +1536,23 @@ watch(() => showCheckForm.value, async (show) => {
                     class="w-full bg-gray-600/50 border border-gray-500 rounded-lg px-3 py-2 text-white placeholder-gray-400"
                     placeholder="Enter bank name"
                   />
+                  <div v-if="checkBankNameError" class="text-xs text-red-400 mt-1">{{ checkBankNameError }}</div>
                 </div>
 
                 <div>
-                  <label class="block text-sm text-gray-400 mb-1">Check Number</label>
+                  <label class="block text-sm text-gray-400 mb-1">Cheque Number</label>
                   <input
                     type="text"
                     v-model="checkDetails.checkNumber"
                     ref="checkNumberRef"
                     class="w-full bg-gray-600/50 border border-gray-500 rounded-lg px-3 py-2 text-white placeholder-gray-400"
-                    placeholder="Enter check number"
+                    placeholder="Enter cheque number"
                   />
+                  <div v-if="checkNumberError" class="text-xs text-red-400 mt-1">{{ checkNumberError }}</div>
                 </div>
 
                 <div>
-                  <label class="block text-sm text-gray-400 mb-1">Check Date</label>
+                  <label class="block text-sm text-gray-400 mb-1">Cheque Date</label>
                   <input
                     type="date"
                     v-model="checkDetails.checkDate"
@@ -1487,149 +1607,193 @@ watch(() => showCheckForm.value, async (show) => {
       <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" @click="closeReceipt"></div>
 
       <div
-        class="relative bg-white rounded-lg shadow-xl w-full max-w-[800px] z-10 animate-scale-in overflow-auto max-h-[90vh]">
-        <div id="receipt-content" class="p-8 text-gray-800">
+        class="relative bg-white rounded-2xl shadow-2xl w-full max-w-[900px] z-10 animate-scale-in overflow-auto max-h-[95vh] border border-blue-100"
+        style="font-family: 'Inter', 'Segoe UI', Arial, sans-serif; letter-spacing: 0.01em;"
+      >
+        <!-- X Close Button (top-right absolute and fixed) -->
+        <button
+          @click="closeReceipt"
+          class="absolute top-4 right-4 z-20 p-2 text-white bg-red-600 hover:text-gray-700 rounded-full hover:bg-red-400 transition-colors duration-200"
+          style="position: fixed;"
+          aria-label="Close"
+        >
+          <X class="w-6 h-6" />
+        </button>
+        <div id="receipt-content" class="p-10 text-gray-800 relative bg-gradient-to-br from-white via-blue-50 to-white">
+          <!-- Optional: Watermark or faint pattern for branding -->
+          <!-- <div class="absolute inset-0 opacity-5 pointer-events-none" style="background: url('/your-logo.svg') center/40% no-repeat;"></div> -->
+
           <!-- Header Section -->
-          <div class="border-b-2 border-gray-300 pb-8">
-            <div class="flex justify-between items-start">
+          <div class="flex items-center justify-between border-b-4 border-blue-200 pb-8 mb-8">
+            <div class="flex items-center gap-4">
+              <!-- Logo Placeholder -->
+              <div class="w-16 h-16 rounded-full bg-blue-600 flex items-center justify-center shadow-lg">
+                <span class="text-white text-3xl font-black tracking-tight">W</span>
+              </div>
               <div>
-                <div class="text-3xl font-bold text-blue-600">Weads Horana Pvt Ltd</div>
-                <div class="text-sm text-gray-600 mt-2">
-                  102 Railway Ave.<br>
-                  Kandy, Sri Lanka<br>
-                  Phone: (94) 81 123 4567<br>
-                  Email: info@hardwaresupply.com
+                <div class="text-3xl font-extrabold text-blue-700 tracking-tight leading-tight">Weads Horana Pvt Ltd</div>
+                <div class="text-sm text-gray-500 mt-1 font-medium">
+                  102 Railway Ave, Kandy, Sri Lanka<br>
+                  <span class="font-semibold text-blue-700">Phone:</span> (94) 81 123 4567<br>
+                  <span class="font-semibold text-blue-700">Email:</span> info@hardwaresupply.com
                 </div>
               </div>
-              <div class="text-right">
-                <div class="text-2xl font-bold text-gray-700">INVOICE</div>
-                <div class="mt-2 text-sm">
-                  <div class="text-gray-600">Order ID: <span class="text-gray-800 font-medium order-id-placeholder">{{ orderId }}</span></div> <!-- Updated to use a placeholder -->
-                  <div class="text-gray-600">Date: <span class="text-gray-800">{{ currentDate }}</span></div>
-                  <div class="text-gray-600">Transaction ID: <span class="text-gray-800">{{ transactionId }}</span></div>
-                </div>
+            </div>
+            <div class="text-right space-y-2">
+              <div class="inline-block px-4 py-2 bg-blue-600 text-white rounded-lg font-bold text-lg shadow">INVOICE</div>
+              <div class="mt-3 text-sm space-y-1">
+                <div class="text-gray-500">Order ID: <span class="text-gray-800 font-semibold order-id-placeholder">{{ orderId }}</span></div>
+                <div class="text-gray-500">Date: <span class="text-gray-800">{{ currentDate }}</span></div>
+                <div class="text-gray-500">Transaction ID: <span class="text-gray-800">{{ transactionId }}</span></div>
               </div>
             </div>
           </div>
 
-          <!-- Billing Information -->
-          <div class="grid grid-cols-2 gap-12 py-8">
+          <!-- Info Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-10 mb-10">
             <div>
-              <div class="text-sm text-gray-600 uppercase tracking-wider mb-2">Bill To</div>
-              <div class="text-base font-bold text-gray-800">{{ customerName }}</div>
+              <div class="uppercase text-xs font-bold text-blue-700 tracking-wider mb-2">Bill To</div>
+              <div class="text-lg font-bold text-gray-800">{{ selectedCustomer ? selectedCustomer.name : 'Walk-in Customer' }}</div>
+              <div v-if="selectedCustomer" class="text-sm text-gray-500 mt-1">
+                <div v-if="selectedCustomer.phone"><span class="font-semibold text-blue-700">Phone:</span> {{ selectedCustomer.phone }}</div>
+                <div v-if="selectedCustomer.email"><span class="font-semibold text-blue-700">Email:</span> {{ selectedCustomer.email }}</div>
+              </div>
             </div>
             <div>
-              <div class="text-sm text-gray-600 uppercase tracking-wider mb-2">Payment Details</div>
+              <div class="uppercase text-xs font-bold text-blue-700 tracking-wider mb-2">Payment Details</div>
               <div class="space-y-1 text-sm">
-                <div class="grid grid-cols-2">
-                  <span class="text-gray-600">Payment Status:</span>
+                <div class="flex justify-between">
+                  <span class="text-gray-500">Status:</span>
                   <span :class="{
-                    'text-green-600': paymentStatus === 'FULL_PAYMENT' || paymentStatus === 'PAID',
-                    'text-yellow-600': paymentStatus === 'PARTIALLY_PAID',
-                    'text-red-600': paymentStatus === 'PENDING'
-                  }">{{ paymentStatus.replace('_', ' ') }}</span>
+                    'text-green-600 font-bold': lastAdvancePaymentDetails.paymentStatus === 'FULL_PAYMENT' || lastAdvancePaymentDetails.paymentStatus === 'PAID',
+                    'text-yellow-600 font-bold': lastAdvancePaymentDetails.paymentStatus === 'PARTIALLY_PAID',
+                    'text-red-600 font-bold': lastAdvancePaymentDetails.paymentStatus === 'PENDING'
+                  }">{{ lastAdvancePaymentDetails.paymentStatus.replace('_', ' ') }}</span>
                 </div>
-                <div class="grid grid-cols-2">
-                  <span class="text-gray-600">Payment Method:</span>
-                  <span class="text-gray-800 font-medium">
-                    {{ {
-                      'CASH': 'Cash Payment',
-                      'CARD': 'Card Payment',
-                      'CHECK': 'Check Payment',
-                      'ONLINE': 'Online Payment'
-                    }[selectedPaymentMethod] }}
+                <div class="flex justify-between">
+                  <span class="text-gray-500">Method:</span>
+                  <span class="text-gray-800 font-semibold">
+                    {{
+                      lastAdvancePaymentDetails.paymentMethod === 'CASH' ? 'Cash'
+                      : lastAdvancePaymentDetails.paymentMethod === 'CARD' ? 'Card'
+                      : lastAdvancePaymentDetails.paymentMethod === 'CHECK' ? 'Cheque'
+                      : lastAdvancePaymentDetails.paymentMethod === 'ONLINE' ? 'Online'
+                      : 'Unknown'
+                    }}
                   </span>
                 </div>
-
-                <!-- Add Advance Payment Details -->
-                <template v-if="isAdvancePayment">
-                  <div class="grid grid-cols-2">
-                    <span class="text-gray-600">Total Amount:</span>
-                    <span class="text-gray-800">{{ formatCurrency(total) }}</span>
-                  </div>
-                  <div class="grid grid-cols-2">
-                    <span class="text-gray-600">Advance Paid:</span>
-                    <span class="text-green-600 font-medium">{{ formatCurrency(advanceAmount) }}</span>
-                  </div>
-                  <div class="grid grid-cols-2">
-                    <span class="text-gray-600">Balance Due:</span>
-                    <span class="text-red-600 font-medium">{{ formatCurrency(remainingBalance) }}</span>
-                  </div>
-                  <div class="grid grid-cols-2">
-                    <span class="text-gray-600">Payment Progress:</span>
-                    <span class="text-gray-800">{{ ((advanceAmount / total) * 100).toFixed(0) }}%</span>
+                <!-- Cheque Details -->
+                <template v-if="lastAdvancePaymentDetails.paymentMethod === 'CHECK' && lastAdvancePaymentDetails.chequeDetails">
+                  <div class="mt-2 p-3 bg-blue-50 rounded text-xs text-gray-700 border border-blue-100">
+                    <div class="font-semibold text-blue-700 mb-1">Cheque Details:</div>
+                    <div><span class="font-medium">Bank:</span> {{ lastAdvancePaymentDetails.chequeDetails.bankName || '-' }}</div>
+                    <div><span class="font-medium">No:</span> {{ lastAdvancePaymentDetails.chequeDetails.checkNumber || '-' }}</div>
+                    <div><span class="font-medium">Date:</span> {{ lastAdvancePaymentDetails.chequeDetails.checkDate || '-' }}</div>
+                    <div><span class="font-medium">Amount:</span> {{ formatCurrency(lastAdvancePaymentDetails.chequeDetails.amount) }}</div>
+                    <div v-if="lastAdvancePaymentDetails.chequeDetails.remarks"><span class="font-medium">Remarks:</span> {{ lastAdvancePaymentDetails.chequeDetails.remarks }}</div>
                   </div>
                 </template>
-
-                <!-- Regular Payment Terms -->
-                <div class="grid grid-cols-2">
-                  <span class="text-gray-600">Payment Terms:</span>
-                  <span class="text-gray-800">{{ isAdvancePayment ? 'Partial Payment' : 'Net 30' }}</span>
+                <!-- Advance/Partial -->
+                <template v-if="lastAdvancePaymentDetails.isAdvance || lastAdvancePaymentDetails.paymentStatus !== 'FULL_PAYMENT'">
+                  <div class="flex justify-between">
+                    <span class="text-gray-500">Total:</span>
+                    <span class="text-gray-800">{{ formatCurrency(lastAdvancePaymentDetails.isAdvance ? total : lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance) }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-gray-500">Advance:</span>
+                    <span class="text-green-600 font-semibold">{{ formatCurrency(lastAdvancePaymentDetails.advanceAmount) }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-gray-500">Balance:</span>
+                    <span class="text-red-600 font-semibold">{{ formatCurrency(lastAdvancePaymentDetails.remainingBalance) }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-gray-500">Progress:</span>
+                    <span class="text-gray-800">
+                      {{
+                        lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance > 0
+                          ? ((lastAdvancePaymentDetails.advanceAmount / (lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance)) * 100).toFixed(0)
+                          : '0'
+                      }}%
+                    </span>
+                  </div>
+                </template>
+                <div class="flex justify-between">
+                  <span class="text-gray-500">Terms:</span>
+                  <span class="text-gray-800">{{ (lastAdvancePaymentDetails.isAdvance || lastAdvancePaymentDetails.paymentStatus !== 'FULL_PAYMENT') ? 'Partial Payment' : 'Net 30' }}</span>
                 </div>
-                <div class="grid grid-cols-2">
-                  <span class="text-gray-600">Due Date:</span>
+                <div class="flex justify-between">
+                  <span class="text-gray-500">Due Date:</span>
                   <span class="text-gray-800">{{ new Date(new Date().setDate(new Date().getDate() + 30)).toLocaleDateString() }}</span>
                 </div>
               </div>
-
-              <!-- Add Payment Progress Bar for Advance Payments -->
-              <div v-if="isAdvancePayment" class="mt-4">
-                <div class="h-2 bg-gray-200 rounded-full overflow-hidden">
-                  <div class="h-full bg-blue-500 transition-all duration-300"
-                       :style="{ width: `${(advanceAmount / total) * 100}%` }"
+              <!-- Progress Bar -->
+              <div v-if="lastAdvancePaymentDetails.isAdvance || lastAdvancePaymentDetails.paymentStatus !== 'FULL_PAYMENT'" class="mt-3">
+                <div class="h-2 bg-blue-100 rounded-full overflow-hidden">
+                  <div class="h-full transition-all duration-300"
+                       :style="{
+                         width: ((lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance) > 0
+                           ? ((lastAdvancePaymentDetails.advanceAmount / (lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance)) * 100)
+                           : 0
+                         ) + '%'
+                       }"
                        :class="{
-                         'bg-green-500': paymentStatus === 'PAID',
-                         'bg-yellow-500': paymentStatus === 'PARTIALLY_PAID',
-                         'bg-red-500': paymentStatus === 'PENDING'
+                         'bg-green-400': lastAdvancePaymentDetails.paymentStatus === 'PAID',
+                         'bg-yellow-400': lastAdvancePaymentDetails.paymentStatus === 'PARTIALLY_PAID',
+                         'bg-red-400': lastAdvancePaymentDetails.paymentStatus === 'PENDING'
                        }">
                   </div>
                 </div>
-                <div class="text-xs text-gray-500 mt-1 text-center">
-                  Payment Progress: {{ ((advanceAmount / total) * 100).toFixed(0) }}% Complete
+                <div class="text-xs text-blue-500 mt-1 text-center font-semibold">
+                  {{
+                    lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance > 0
+                      ? ((lastAdvancePaymentDetails.advanceAmount / (lastAdvancePaymentDetails.advanceAmount + lastAdvancePaymentDetails.remainingBalance)) * 100).toFixed(0)
+                      : '0'
+                  }}% Complete
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Items Table -->
-          <div class="mt-8">
-            <table class="w-full">
+          <div class="mt-8 rounded-xl overflow-hidden border border-blue-100 shadow-sm">
+            <table class="w-full text-sm">
               <thead>
-                <tr class="bg-gray-100">
-                  <th class="py-3 px-4 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Code</th>
-                  <th class="py-3 px-4 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Description</th>
-                  <th class="py-3 px-4 text-right text-xs font-medium text-gray-600 uppercase tracking-wider">Dimension - Inches</th>
-                  <th class="py-3 px-4 text-right text-xs font-medium text-gray-600 uppercase tracking-wider">Rate</th>
-                  <th class="py-3 px-4 text-center text-xs font-medium text-gray-600 uppercase tracking-wider">Qty</th>
-                  <th class="py-3 px-4 text-right text-xs font-medium text-gray-600 uppercase tracking-wider">Amount</th>
-                  <th class="py-3 px-4 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Special Note</th>
+                <tr class="bg-blue-50 text-blue-700 uppercase text-xs tracking-wider">
+                  <th class="py-3 px-4 text-left font-semibold">Code</th>
+                  <th class="py-3 px-4 text-left font-semibold">Description</th>
+                  <th class="py-3 px-4 text-right font-semibold">Dimension</th>
+                  <th class="py-3 px-4 text-right font-semibold">Rate</th>
+                  <th class="py-3 px-4 text-center font-semibold">Qty</th>
+                  <th class="py-3 px-4 text-right font-semibold">Amount</th>
+                  <th class="py-3 px-4 text-left font-semibold">Note</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-gray-200">
-                <tr v-for="item in orderItems" :key="item.id" class="text-sm">
-                  <td class="py-4 px-4 text-gray-800">{{ item.id.toString().padStart(4, '0') }}</td>
+              <tbody>
+                <tr v-for="item in orderItems" :key="item.id" class="even:bg-blue-50/40 hover:bg-blue-100/40 transition">
+                  <td class="py-4 px-4 text-blue-700 font-bold">{{ item.id.toString().padStart(4, '0') }}</td>
                   <td class="py-4 px-4">
-                    <div class="font-medium text-gray-800">{{ item.name }}</div>
-                    <div class="text-gray-500 text-xs">{{ item.description || '-' }}</div>
+                    <div class="font-semibold text-gray-800">{{ item.name }}</div>
+                    <div class="text-gray-400 text-xs">{{ item.description || '-' }}</div>
                   </td>
-                  <td class="py-4 px-4 text-right text-gray-800">
+                  <td class="py-4 px-4 text-right text-gray-700">
                     <template v-if="item.dimensions">
                       <div>{{ `${item.width}" × ${item.height}"` }}</div>
-                      <div class="text-sm text-green-600">{{ `${item.totalAreaMeters} m²` }}</div>
+                      <div class="text-xs text-blue-600">{{ `${item.totalAreaMeters} m²` }}</div>
                     </template>
                     <span v-else>-</span>
                   </td>
-                  <td class="py-4 px-4 text-right text-gray-800">
+                  <td class="py-4 px-4 text-right text-gray-700">
                     Rs. {{ (item.price * (1 - item.productDiscount / 100)).toLocaleString() }}
-                    <div v-if="item.productDiscount > 0" class="text-xs text-red-600">
+                    <div v-if="item.productDiscount > 0" class="text-xs text-red-500">
                       (-{{ item.productDiscount }}%)
                     </div>
                   </td>
-                  <td class="py-4 px-4 text-center text-gray-800">{{ item.quantity }}</td>
-                  <td class="py-4 px-4 text-right font-medium text-gray-800">
+                  <td class="py-4 px-4 text-center text-gray-700">{{ item.quantity }}</td>
+                  <td class="py-4 px-4 text-right font-semibold text-blue-700">
                     Rs. {{ getItemTotal(item).toLocaleString() }}
                   </td>
-                  <td class="py-4 px-4 text-left text-gray-800">
+                  <td class="py-4 px-4 text-left text-gray-700">
                     <span v-if="item.specialNote && item.specialNote.trim() !== ''">{{ item.specialNote }}</span>
                     <span v-else class="text-gray-400">-</span>
                   </td>
@@ -1638,77 +1802,77 @@ watch(() => showCheckForm.value, async (show) => {
             </table>
           </div>
 
-          <!-- Summary -->
-          <div class="mt-8 border-t border-gray-200 pt-8">
-            <div class="flex justify-end">
-              <div class="w-72">
-                <div class="space-y-2">
-                  <div class="flex justify-between text-sm">
-                    <span class="text-gray-600">Subtotal (Before Discounts)</span>
-                    <span class="text-gray-800 font-medium">Rs. {{ orderItems.reduce((total, item) => total + (item.price * item.quantity), 0).toLocaleString() }}</span>
-                  </div>
-
-                  <div class="flex justify-between text-sm" v-if="orderItems.some(item => item.productDiscount > 0)">
-                    <span class="text-gray-600">Product Discounts</span>
-                    <span class="text-red-600 font-medium">
-                      - Rs. {{ (orderItems.reduce((total, item) => total + (item.price * item.quantity * item.productDiscount / 100), 0)).toLocaleString() }}
-                    </span>
-                  </div>
-
-                  <div class="flex justify-between text-sm">
-                    <span class="text-gray-600">Subtotal (After Product Discounts)</span>
-                    <span class="text-gray-800 font-medium">Rs. {{ subtotal.toLocaleString() }}</span>
-                  </div>
-
-                  <div v-if="applyDiscount" class="flex justify-between text-sm">
-                    <span class="text-gray-600">Cart Discount ({{ customDiscountRate }}%)</span>
-                    <span class="text-red-600 font-medium">- Rs. {{ discount.toLocaleString() }}</span>
-                  </div>
-
-                  <div class="flex justify-between text-base font-bold border-t border-gray-300 pt-2 mt-2">
-                    <span class="text-gray-800">Final Total</span>
-                    <span class="text-blue-600">Rs. {{ total.toLocaleString() }}</span>
-                  </div>
-
-                  <div class="text-xs text-gray-500 mt-2">
-                    Total Savings: Rs. {{ (
-                      orderItems.reduce((total, item) => total + (item.price * item.quantity * item.productDiscount / 100), 0) +
-                      (applyDiscount ? discount : 0)
-                    ).toLocaleString() }}
-                  </div>
-                </div>
+          <!-- Summary Box -->
+          <div class="mt-10 flex justify-end">
+            <div class="w-full max-w-xs bg-blue-50 rounded-xl shadow p-6 border border-blue-100 space-y-3">
+              <div class="flex justify-between text-sm">
+                <span class="text-gray-500">Subtotal</span>
+                <span class="text-gray-800 font-semibold">Rs. {{ orderItems.reduce((total, item) => total + (item.price * item.quantity), 0).toLocaleString() }}</span>
+              </div>
+              <div class="flex justify-between text-sm" v-if="orderItems.some(item => item.productDiscount > 0)">
+                <span class="text-gray-500">Product Discounts</span>
+                <span class="text-red-500 font-semibold">
+                  - Rs. {{ (orderItems.reduce((total, item) => total + (item.price * item.quantity * item.productDiscount / 100), 0)).toLocaleString() }}
+                </span>
+              </div>
+              <div class="flex justify-between text-sm">
+                <span class="text-gray-500">Subtotal (After Discounts)</span>
+                <span class="text-gray-800 font-semibold">Rs. {{ subtotal.toLocaleString() }}</span>
+              </div>
+              <div v-if="applyDiscount" class="flex justify-between text-sm">
+                <span class="text-gray-500">Cart Discount ({{ customDiscountRate }}%)</span>
+                <span class="text-red-500 font-semibold">- Rs. {{ discount.toLocaleString() }}</span>
+              </div>
+              <div class="flex justify-between text-lg font-bold border-t border-blue-200 pt-3 mt-2">
+                <span class="text-blue-700">Final Total</span>
+                <span class="text-blue-700">Rs. {{ total.toLocaleString() }}</span>
+              </div>
+              <div class="text-xs text-gray-400 mt-2">
+                Total Savings: Rs. {{ (
+                  orderItems.reduce((total, item) => total + (item.price * item.quantity * item.productDiscount / 100), 0) +
+                  (applyDiscount ? discount : 0)
+                ).toLocaleString() }}
               </div>
             </div>
           </div>
 
           <!-- Footer -->
-          <div class="mt-12 pt-8 border-t border-gray-200">
-            <div class="text-center text-gray-600 text-sm">
-              <div class="font-medium text-gray-800 mb-2">Thank you for your business!</div>
-              <div>For any inquiries, please contact us at support@hardwaresupply.com</div>
-              <div class="mt-4 text-xs text-gray-500">
+          <div class="mt-12 pt-8 border-t border-blue-100 flex flex-col md:flex-row items-center justify-between gap-6">
+            <div class="text-gray-600 text-sm space-y-2">
+              <div class="font-semibold text-blue-700 mb-1">Thank you for choosing Weads Digital Printing!</div>
+              <div>For support, contact <span class="font-semibold text-blue-700">support@hardwaresupply.com</span></div>
+              <div class="mt-3 text-xs text-gray-400">
                 This is a computer-generated invoice and requires no signature.
               </div>
+              <div class="mt-2 text-xs text-gray-500">
+                <span class="font-semibold text-blue-700">Terms:</span>
+                Payment due in 30 days. Please include invoice number on your payment. All prices in LKR.
+              </div>
             </div>
-          </div>
-
-          <!-- Terms and Conditions -->
-          <div class="mt-8 text-xs text-gray-500">
-            <div class="font-medium text-gray-600 mb-1">Terms & Conditions:</div>
-            <ul class="list-disc pl-4 space-y-1">
-              <li>Payment is due within 30 days</li>
-              <li>Please include invoice number on your payment</li>
-              <li>All prices are in Sri Lankan Rupees (Rs.)</li>
-            </ul>
+            <!-- Digital Signature/QR Placeholder -->
+            <div class="flex flex-col items-center gap-2">
+              <div class="w-24 h-24 bg-blue-100 rounded-lg flex items-center justify-center border border-blue-200">
+                <!-- Replace with actual QR code if needed -->
+                <span class="text-blue-400 font-bold text-xs">[QR CODE]</span>
+              </div>
+              <div class="text-xs text-gray-400">Scan for payment or verification</div>
+            </div>
           </div>
         </div>
 
-        <div class="sticky bottom-0 bg-white p-4 border-t border-gray-200">
-          <button @click="printReceipt"
-            class="w-full py-2.5 bg-blue-500 hover:bg-blue-600 text-white rounded-lg transition-colors duration-200 flex items-center justify-center gap-2">
-            <Printer class="w-5 h-5" />
-            <span>Print Receipt</span>
-          </button>
+        <div class="sticky bottom-0 bg-white p-4 border-t border-blue-100">
+          <div class="flex gap-3">
+            <button @click="printReceipt"
+              class="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors duration-200 flex items-center justify-center gap-2 font-semibold shadow">
+              <Printer class="w-5 h-5" />
+              <span>Download Invoice</span>
+            </button>
+            <button @click="printInvoiceDialog"
+              class="flex-1 py-3 bg-gray-700 hover:bg-gray-800 text-white rounded-xl transition-colors duration-200 flex items-center justify-center gap-2 font-semibold shadow">
+              <Printer class="w-5 h-5" />
+              <span>Print Invoice</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -2073,6 +2237,39 @@ input[type="range"]::-moz-range-thumb:hover {
 @media (max-width: 640px) {
   .modal-content-scroll {
     padding: 1rem !important;
+  }
+}
+
+/* Print styles for A5 receipt */
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 10mm;
+  }
+  body {
+    background: white !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    margin: 0;
+    padding: 0;
+    font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+  }
+  .no-print, .modal, .fixed, .backdrop-blur-sm, .bg-black\/70 {
+    display: none !important;
+  }
+  #receipt-content {
+    box-shadow: none !important;
+    background: white !important;
+    color: #222 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .sticky, .border-t, .bg-white {
+    position: static !important;
+    border: none !important;
+    background: white !important;
   }
 }
 </style>

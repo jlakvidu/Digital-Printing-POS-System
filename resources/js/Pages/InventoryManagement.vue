@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, nextTick, h } from 'vue';
+import { ref, computed, onMounted, nextTick, h, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Swal from 'sweetalert2';
 import Header from './Header.vue';
@@ -75,9 +75,23 @@ const selectedItem = ref(null);
 const isAddingInventory = ref(false);
 
 const getSriLankaDateTime = () => {
-  const options = { timeZone: 'Asia/Colombo' };
-  const sriLankaDate = new Date().toLocaleString('en-US', options);
-  return new Date(sriLankaDate).toISOString().slice(0, 16);
+  // Get current time in Asia/Colombo and format as YYYY-MM-DDTHH:MM
+  const now = new Date();
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(now).reduce((acc, part) => {
+    acc[part.type] = part.value;
+    return acc;
+  }, {});
+  // Compose as "YYYY-MM-DDTHH:MM"
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 };
 
 const stockAdjustment = ref({
@@ -970,6 +984,8 @@ const paymentDetails = ref({
   check_number: '',
   bank_name: '',
   notes: '',
+  due_date: '',      // Add due date field
+  check_date: '',    // Add check date field
 });
 const isPayingSupplier = ref(false);
 const paymentStatus = ref('full');
@@ -1031,6 +1047,8 @@ const openPaymentModal = async (item) => {
   paymentDetails.value.check_number = '';
   paymentDetails.value.bank_name = '';
   paymentDetails.value.notes = '';
+  paymentDetails.value.due_date = '';      // Reset due date
+  paymentDetails.value.check_date = '';    // Reset check date
   showPaymentModal.value = true;
 };
 
@@ -1051,6 +1069,8 @@ const submitSupplierPayment = async () => {
       payment_method: paymentDetails.value.payment_method,
       check_number: paymentDetails.value.payment_method === 'check' ? paymentDetails.value.check_number : null,
       bank_name: paymentDetails.value.payment_method === 'check' ? paymentDetails.value.bank_name : null,
+      due_date: paymentDetails.value.payment_method === 'check' ? paymentDetails.value.due_date : null,      // Add due date to payload
+      check_date: paymentDetails.value.payment_method === 'check' ? paymentDetails.value.check_date : null,  // Add check date to payload
       notes: paymentDetails.value.notes,
     };
     const res = await connection.post('/supplier-payments', payload);
@@ -1109,6 +1129,24 @@ function focusNextInput(currentIndex, refsArray) {
   }
 }
 
+// Watch for changes to restock_date_time and correct to Sri Lankan time if needed
+watch(
+  () => newItem.value.restock_date_time,
+  (val) => {
+    if (!val) {
+      newItem.value.restock_date_time = getSriLankaDateTime();
+      return;
+    }
+    // Check if the entered date is not in Sri Lankan time (Asia/Colombo)
+    // If the time is in the past or too different from current SL time, reset it
+    const entered = new Date(val);
+    const nowSL = new Date(getSriLankaDateTime());
+    // If the difference is more than 12 hours (user likely picked wrong timezone)
+    if (Math.abs(entered.getTime() - nowSL.getTime()) > 12 * 60 * 60 * 1000) {
+      newItem.value.restock_date_time = getSriLankaDateTime();
+    }
+  }
+);
 </script>
 
 <template>
@@ -1445,12 +1483,13 @@ function focusNextInput(currentIndex, refsArray) {
         </div>
         <div v-if="selectedItem" class="text-gray-300 mb-6">
           <p>Are you sure you want to delete <span class="font-bold">{{ selectedItem.product?.name || 'Item' }}</span>?</p>
-          <p class="mt-2">This action cannot be undone.</p>
+          <p class="mt-2"> This action cannot be undone.</p>
         </div>
         <div class="flex justify-end gap-3 mt-6"><button @click="showDeleteConfirm = false"
             class="rounded-lg text-gray-300 duration-200 hover:bg-gray-700 px-4 py-2 transition-colors">Cancel</button><button
             @click="confirmDelete"
             class="bg-red-600 rounded-lg text-white duration-200 hover:bg-red-700 px-4 py-2 transition-all">Delete
+           
             Item</button></div>
       </div>
     </div>
@@ -1478,14 +1517,14 @@ function focusNextInput(currentIndex, refsArray) {
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div class="relative w-full max-w-md rounded-2xl bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 border border-gray-700/60 shadow-2xl p-8 animate-fade-in">
         <!-- Header -->
-        <div class="flex items-center gap-4 mb-6">
-          <div class="bg-indigo-600/10 p-3 rounded-xl border border-indigo-500/20">
-            <ArrowDownTrayIcon class="h-7 w-7 text-indigo-400" />
-          </div>
+        <div class="flex items-center justify-between mb-6">
           <div>
-            <h3 class="text-2xl font-bold text-white mb-1">Export Report</h3>
+            <h2 class="text-2xl font-bold text-white mb-1">Export Report</h2>
             <p class="text-gray-400 text-sm">Choose your preferred format</p>
           </div>
+          <button @click="showExportOptions = false" class="p-2 rounded-lg hover:bg-gray-700/50 transition-colors">
+            <XMarkIcon class="h-5 w-5 text-gray-400" />
+          </button>
         </div>
 
         <!-- Format Options -->
@@ -1981,17 +2020,27 @@ function focusNextInput(currentIndex, refsArray) {
             <label class="form-label">Payment Method</label>
             <select v-model="paymentDetails.payment_method" class="form-input" required>
               <option value="cash">Cash</option>
-              <option value="check">Check</option>
+              <option value="check">Cheque</option>
             </select>
           </div>
           <div v-if="paymentDetails.payment_method === 'check'" class="grid grid-cols-2 gap-4">
             <div>
-              <label class="form-label">Check Number</label>
+              <label class="form-label">Cheque Number</label>
               <input v-model="paymentDetails.check_number" type="text" class="form-input" required />
             </div>
             <div>
               <label class="form-label">Bank Name</label>
               <input v-model="paymentDetails.bank_name" type="text" class="form-input" required />
+            </div>
+          </div>
+          <div v-if="paymentDetails.payment_method === 'check'" class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="form-label">Due Date</label>
+              <input v-model="paymentDetails.due_date" type="date" class="form-input" required />
+            </div>
+            <div>
+              <label class="form-label">Check Date</label>
+              <input v-model="paymentDetails.check_date" type="date" class="form-input" required />
             </div>
           </div>
           <div>

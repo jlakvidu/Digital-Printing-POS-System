@@ -1356,7 +1356,7 @@ const showSidebar = () => { isSidebarVisible.value = true }
           </div>
 
           <div v-else-if="activeTab === 'supplierPayments'" class="w-full overflow-x-auto">
-            <table class="w-full min-w-[700px] border-collapse block sm:table">
+            <table class="w-full min-w-[1100px] border-collapse block sm:table">
               <thead class="block sm:table-header-group">
                 <tr class="text-left border-b border-slate-700/50 bg-slate-800/30 block sm:table-row">
                   <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Supplier</th>
@@ -1364,6 +1364,10 @@ const showSidebar = () => { isSidebarVisible.value = true }
                   <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Total Cost</th>
                   <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Remaining</th>
                   <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Status</th>
+                  <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Cheque Number</th>
+                  <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Notes</th>
+                  <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Due Date</th>
+                  <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase">Check Date</th>
                   <th class="px-6 py-4 text-xs font-semibold text-slate-400 uppercase text-right">Actions</th>
                 </tr>
               </thead>
@@ -1381,6 +1385,19 @@ const showSidebar = () => { isSidebarVisible.value = true }
                           }">
                       {{ item.payment_status.charAt(0).toUpperCase() + item.payment_status.slice(1) }}
                     </span>
+                  </td>
+                  <!-- New columns for latest transaction fields -->
+                  <td class="px-6 py-4 text-slate-300">
+                    {{ item.transactions?.length ? item.transactions[item.transactions.length - 1].check_number || '-' : '-' }}
+                  </td>
+                  <td class="px-6 py-4 text-slate-300">
+                    {{ item.transactions?.length ? item.transactions[item.transactions.length - 1].notes || '-' : '-' }}
+                  </td>
+                  <td class="px-6 py-4 text-slate-300">
+                    {{ item.transactions?.length && item.transactions[item.transactions.length - 1].due_date ? formatDate(item.transactions[item.transactions.length - 1].due_date) : '-' }}
+                  </td>
+                  <td class="px-6 py-4 text-slate-300">
+                    {{ item.transactions?.length && item.transactions[item.transactions.length - 1].check_date ? formatDate(item.transactions[item.transactions.length - 1].check_date) : '-' }}
                   </td>
                   <td class="px-6 py-4">
                     <div class="flex justify-end space-x-2">

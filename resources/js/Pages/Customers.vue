@@ -308,11 +308,12 @@ const validateInput = (field, value) => {
             }
             break
         case 'contact_number':
-            const phoneRegex = /^[0-9\s\-\+]{7,15}$/
+            // Only allow exactly 10 digits, no spaces or symbols
+            const tenDigitRegex = /^\d{10}$/
             if (!value.trim()) {
                 formErrors.value.contact_number = 'Contact number is required'
-            } else if (!phoneRegex.test(value.trim())) {
-                formErrors.value.contact_number = 'Invalid phone number format'
+            } else if (!tenDigitRegex.test(value.trim())) {
+                formErrors.value.contact_number = 'Contact number must be exactly 10 digits'
             } else {
                 formErrors.value.contact_number = ''
             }
@@ -339,20 +340,20 @@ const validateInput = (field, value) => {
 
 const isValidNewCustomer = computed(() => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const phoneRegex = /^[0-9\s\-\+]{7,15}$/
+    const tenDigitRegex = /^\d{10}$/
 
     return newCustomer.value.name.trim() !== '' &&
-           phoneRegex.test(newCustomer.value.contact_number.trim()) &&
+           tenDigitRegex.test(newCustomer.value.contact_number.trim()) &&
            emailRegex.test(newCustomer.value.email.trim()) &&
            (newCustomer.value.address.length <= 255)
 })
 
 const isValidEditCustomer = computed(() => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const phoneRegex = /^[0-9\s\-\+]{7,15}$/
+    const tenDigitRegex = /^\d{10}$/
 
     return editingCustomer.value.name?.trim() !== '' &&
-           phoneRegex.test(editingCustomer.value.contact?.[0]?.contact_number?.trim()) &&
+           tenDigitRegex.test(editingCustomer.value.contact?.[0]?.contact_number?.trim()) &&
            emailRegex.test(editingCustomer.value.email?.trim()) &&
            (editingCustomer.value.address?.length <= 255)
 })

@@ -17,6 +17,8 @@ class CreateSupplierPaymentTransactionsTable extends Migration
             $table->string('bank_name', 100)->nullable();
             $table->string('notes', 255)->nullable();
             $table->timestamp('paid_at');
+            $table->date('due_date')->nullable();      // Add due date
+            $table->date('check_date')->nullable();    // Add check date
             $table->timestamps();
 
             $table->foreign('group_id')->references('id')->on('supplier_payment_groups')->onDelete('cascade');

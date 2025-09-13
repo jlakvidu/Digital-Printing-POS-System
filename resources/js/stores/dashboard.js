@@ -19,18 +19,20 @@ export const useDashboardStore = defineStore('dashboard', {
       employeeStatus: 'Loading...'
     },
     chartData: {
-      labels: ["CASH", "CREDIT_CARD", "DEBIT_CARD"],
+      labels: ["CASH", "CARD", "CHECK", "ONLINE"],
       datasets: [{
-        data: [0, 0, 0],
+        data: [0, 0, 0, 0],
         backgroundColor: [
-          "rgba(34, 197, 94, 0.9)",
-          "rgba(56, 189, 248, 0.9)",
-          "rgba(168, 85, 247, 0.9)",
+          "rgba(34, 197, 94, 0.9)",    // CASH
+          "rgba(56, 189, 248, 0.9)",   // CARD
+          "rgba(251, 191, 36, 0.9)",   // CHECK
+          "rgba(239, 68, 68, 0.9)",    // ONLINE
         ],
         borderColor: [
           "rgba(22, 163, 74, 1)",
           "rgba(14, 165, 233, 1)",
-          "rgba(147, 51, 234, 1)",
+          "rgba(202, 138, 4, 1)",
+          "rgba(220, 38, 38, 1)",
         ],
         borderWidth: 1,
       }]
@@ -56,8 +58,9 @@ export const useDashboardStore = defineStore('dashboard', {
         if (paymentDistribution.data?.payment_distribution) {
           const distributions = {
             CASH: 0,
-            CREDIT_CARD: 0,
-            DEBIT_CARD: 0
+            CARD: 0,
+            CHECK: 0,
+            ONLINE: 0
           }
           paymentDistribution.data.payment_distribution.forEach(item => {
             if (distributions.hasOwnProperty(item.payment_type)) {
@@ -71,8 +74,9 @@ export const useDashboardStore = defineStore('dashboard', {
               ...this.chartData.datasets[0],
               data: [
                 distributions.CASH,
-                distributions.CREDIT_CARD,
-                distributions.DEBIT_CARD
+                distributions.CARD,
+                distributions.CHECK,
+                distributions.ONLINE
               ]
             }]
           }

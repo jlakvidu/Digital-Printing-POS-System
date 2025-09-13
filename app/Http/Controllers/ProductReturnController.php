@@ -54,6 +54,7 @@ class ProductReturnController extends Controller
                 'quantity' => $validated['quantity'],
                 'reason' => $validated['reason'] ?? null,
                 'returned_by' => $validated['returned_by'] ?? null,
+                // Use now() for correct date and time with timezone
                 'return_date' => now(),
             ]);
 

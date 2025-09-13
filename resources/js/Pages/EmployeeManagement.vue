@@ -379,6 +379,8 @@ const handleImageSelect = (event, type) => {
 }
 
 const showPassword = ref(false)  
+const showAddPassword = ref(false) // <-- Add this for add modal
+const showEditPassword = ref(false) // <-- Add this for edit modal
 </script>
 
 <template>
@@ -630,7 +632,7 @@ const showPassword = ref(false)
                                         <div class="relative">
                                             <input v-model="newEmployee.password" 
                                                 @input="validateInput('password', newEmployee.password)"
-                                                type="password"
+                                                :type="showAddPassword ? 'text' : 'password'"
                                                 class="w-full px-4 py-2.5 bg-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 border"
                                                 :class="[
                                                     formErrors.password ? 'border-red-500' : 'border-gray-600',
@@ -638,6 +640,14 @@ const showPassword = ref(false)
                                                 ]"
                                                 placeholder="Enter password" 
                                                 required>
+                                            <button type="button"
+                                                class="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-blue-400"
+                                                @click="showAddPassword = !showAddPassword"
+                                                tabindex="-1"
+                                            >
+                                                <EyeIcon v-if="!showAddPassword" class="w-5 h-5" />
+                                                <EyeIcon v-else class="w-5 h-5 opacity-40" />
+                                            </button>
                                         </div>
                                         <p v-if="formErrors.password" class="mt-1 text-sm text-red-500">{{ formErrors.password }}</p>
                                     </div>
@@ -788,7 +798,7 @@ const showPassword = ref(false)
                                     <div class="relative">
                                         <input 
                                             v-model="editingEmployee.password" 
-                                            type="password"
+                                            :type="showEditPassword ? 'text' : 'password'"
                                             class="w-full px-4 py-2.5 bg-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 border"
                                             :class="[
                                                 formErrors.password ? 'border-red-500' : 'border-gray-600',
@@ -796,6 +806,14 @@ const showPassword = ref(false)
                                             ]"
                                             placeholder="Enter new password (leave empty to keep current)" 
                                         >
+                                        <button type="button"
+                                            class="absolute right-2 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-purple-400"
+                                            @click="showEditPassword = !showEditPassword"
+                                            tabindex="-1"
+                                        >
+                                            <EyeIcon v-if="!showEditPassword" class="w-5 h-5" />
+                                            <EyeIcon v-else class="w-5 h-5 opacity-40" />
+                                        </button>
                                     </div>
                                     <p v-if="formErrors.password" class="mt-1 text-sm text-red-500">{{ formErrors.password }}</p>
                                 </div>

@@ -25,6 +25,8 @@ class SupplierPaymentController extends Controller
             'check_number' => 'nullable|string|max:100',
             'bank_name' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:255',
+            'due_date' => 'nullable|date',      // Add due date validation
+            'check_date' => 'nullable|date',    // Add check date validation
         ]);
 
         if ($validated['payment_method'] === 'check' && empty($validated['check_number'])) {
@@ -76,6 +78,8 @@ class SupplierPaymentController extends Controller
             'bank_name' => $validated['payment_method'] === 'check' ? ($validated['bank_name'] ?? null) : null,
             'notes' => $validated['notes'] ?? null,
             'paid_at' => now(),
+            'due_date' => $validated['payment_method'] === 'check' ? ($validated['due_date'] ?? null) : null,      // Store due date
+            'check_date' => $validated['payment_method'] === 'check' ? ($validated['check_date'] ?? null) : null,  // Store check date
         ]);
 
         // Update group

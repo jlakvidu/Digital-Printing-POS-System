@@ -18,7 +18,26 @@ class SalesController extends Controller
 {
     public function index()
     {
-        $sales = Sales::with(['product_sales.product', 'customer'])->get();
+        // Eager load check_payment relationship
+        $sales = Sales::with(['product_sales.product', 'customer', 'check_payment'])->get();
+
+        // Map check payment details for frontend
+        $sales = $sales->map(function ($sale) {
+            $data = $sale->toArray();
+            if ($sale->payment_type === 'CHECK' && $sale->check_payment) {
+                $data['check_details'] = [
+                    'bankName' => $sale->check_payment->bank_name,
+                    'checkNumber' => $sale->check_payment->check_number,
+                    'checkDate' => $sale->check_payment->check_date,
+                    'amount' => $sale->check_payment->amount,
+                    'remarks' => $sale->check_payment->remarks,
+                ];
+            } else {
+                $data['check_details'] = null;
+            }
+            return $data;
+        });
+
         return response()->json([
             'status' => 'success',
             'data' => $sales
@@ -27,16 +46,31 @@ class SalesController extends Controller
 
     public function show($id)
     {
-        $sales = Sales::with(['product_sales.product'])->find($id);
+        // Eager load check_payment relationship
+        $sales = Sales::with(['product_sales.product', 'check_payment'])->find($id);
         if (!$sales) {
             return response()->json([
                 'error' => 'Sales record not found',
                 'id' => $id
             ], 404);
         }
+
+        $data = $sales->toArray();
+        if ($sales->payment_type === 'CHECK' && $sales->check_payment) {
+            $data['check_details'] = [
+                'bankName' => $sales->check_payment->bank_name,
+                'checkNumber' => $sales->check_payment->check_number,
+                'checkDate' => $sales->check_payment->check_date,
+                'amount' => $sales->check_payment->amount,
+                'remarks' => $sales->check_payment->remarks,
+            ];
+        } else {
+            $data['check_details'] = null;
+        }
+
         return response()->json([
             'id' => $id,
-            'data' => $sales
+            'data' => $data
         ]);
     }
 
@@ -68,6 +102,7 @@ class SalesController extends Controller
                 'items.*.height' => 'nullable|numeric|min:0',
                 'items.*.totalAreaMeters' => 'nullable|numeric|min:0',
                 'items.*.specialNote' => 'nullable|string|max:255', // <-- Add this line
+                'time' => 'required|date', // <-- Add this validation
             ]);
 
             $total = 0;
@@ -98,7 +133,7 @@ class SalesController extends Controller
                 'customer_id' => $request->get('customer_id'),
                 'cashier_id' => $request->get('cashier_id'),
                 'payment_type' => $request->payment_type,
-                'time' => now(),
+                'time' => $request->get('time'), // <-- Use frontend-provided time
                 'status' => $status,
                 'amount' => $finalTotal,
                 'advance_amount' => $advanceAmount,
@@ -126,9 +161,10 @@ class SalesController extends Controller
                     if (!$inventory) {
                         throw new \Exception("Inventory for Product with ID {$item['product_id']} not found.");
                     }
-                    if ($inventory->quantity < $item['quantity']) {
-                        throw new \Exception('Not enough stock for product ID ' . $item['product_id']);
-                    }
+                    // Remove stock check and update
+                    // if ($inventory->quantity < $item['quantity']) {
+                    //     throw new \Exception('Not enough stock for product ID ' . $item['product_id']);
+                    // }
 
                     // Map frontend fields to DB columns
                     $widthInch = isset($item['width']) ? $item['width'] : null;
@@ -146,11 +182,12 @@ class SalesController extends Controller
                         'width_inch' => $widthInch,
                         'height_inch' => $heightInch,
                         'area_sqm' => $areaSqm,
-                        'special_note' => $item['specialNote'] ?? null, // <-- Add this line
+                        'special_note' => $item['specialNote'] ?? null,
                     ]);
-                    $inventory->quantity = round($inventory->quantity - $item['quantity'], 2);
-                    $inventory->save();
-                    $this->updateInventoryStatus($inventory);
+                    // Remove inventory quantity update
+                    // $inventory->quantity = round($inventory->quantity - $item['quantity'], 2);
+                    // $inventory->save();
+                    // $this->updateInventoryStatus($inventory);
                 }
 
                 // Store check payment details if payment_type is CHECK
@@ -244,7 +281,8 @@ class SalesController extends Controller
             $updateData = [];
             $newItems = [];
             $deleteIds = [];
-            $inventoryUpdates = [];
+            // Remove inventoryUpdates
+            // $inventoryUpdates = [];
             $currentTimeStamp = now();
 
             $productIds = collect($request->get('items'))->pluck('product_id')->unique();
@@ -270,23 +308,23 @@ class SalesController extends Controller
                     $areaSqm = round($widthInch * $heightInch * 0.00064516, 2);
                 }
 
-                $specialNote = isset($newItem['specialNote']) ? $newItem['specialNote'] : null; // <-- Add this line
+                $specialNote = isset($newItem['specialNote']) ? $newItem['specialNote'] : null;
 
                 if (isset($product_sales[$newItem['product_id']])) {
                     $existingItem = $product_sales[$newItem['product_id']];
                     $quantityDiff = $newItem['quantity'] - $existingItem->quantity;
 
-                    if ($quantityDiff !== 0) {
-                        if ($quantityDiff > 0 && $inventory->quantity < $quantityDiff) {
-                            throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
-                        }
-
-                        $newQuantity = $inventory->quantity - $quantityDiff;
-                        $inventoryUpdates[] = [
-                            'inventory_id' => $inventory->id,
-                            'new_quantity' => $newQuantity
-                        ];
-                    }
+                    // Remove inventory quantity update
+                    // if ($quantityDiff !== 0) {
+                    //     if ($quantityDiff > 0 && $inventory->quantity < $quantityDiff) {
+                    //         throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
+                    //     }
+                    //     $newQuantity = $inventory->quantity - $quantityDiff;
+                    //     $inventoryUpdates[] = [
+                    //         'inventory_id' => $inventory->id,
+                    //         'new_quantity' => $newQuantity
+                    //     ];
+                    // }
 
                     $updateData[] = [
                         'product_id' => $newItem['product_id'],
@@ -296,14 +334,15 @@ class SalesController extends Controller
                         'width_inch' => $widthInch,
                         'height_inch' => $heightInch,
                         'area_sqm' => $areaSqm,
-                        'special_note' => $specialNote, // <-- Add this line
+                        'special_note' => $specialNote,
                     ];
 
                     unset($product_sales[$newItem['product_id']]);
                 } else {
-                    if ($inventory->quantity < $newItem['quantity']) {
-                        throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
-                    }
+                    // Remove inventory quantity check and update
+                    // if ($inventory->quantity < $newItem['quantity']) {
+                    //     throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
+                    // }
 
                     $newItems[] = [
                         'product_id' => $newItem['product_id'],
@@ -313,15 +352,15 @@ class SalesController extends Controller
                         'width_inch' => $widthInch,
                         'height_inch' => $heightInch,
                         'area_sqm' => $areaSqm,
-                        'special_note' => $specialNote, // <-- Add this line
+                        'special_note' => $specialNote,
                         'created_at' => $currentTimeStamp,
                         'updated_at' => $currentTimeStamp
                     ];
 
-                    $inventoryUpdates[] = [
-                        'inventory_id' => $inventory->id,
-                        'new_quantity' => $inventory->quantity - $newItem['quantity']
-                    ];
+                    // $inventoryUpdates[] = [
+                    //     'inventory_id' => $inventory->id,
+                    //     'new_quantity' => $inventory->quantity - $newItem['quantity']
+                    // ];
                 }
             }
 
@@ -331,15 +370,16 @@ class SalesController extends Controller
                     ->where('sales_id', $sales['id'])
                     ->delete();
 
-                foreach ($product_sales as $deletedItem) {
-                    $product = Product::find($deletedItem->product_id);
-                    if ($product && $product->inventory) {
-                        $inventoryUpdates[] = [
-                            'inventory_id' => $product->inventory->id,
-                            'new_quantity' => $product->inventory->quantity + $deletedItem->quantity
-                        ];
-                    }
-                }
+                // Only update inventory for deleted items if needed (not required for order placement)
+                // foreach ($product_sales as $deletedItem) {
+                //     $product = Product::find($deletedItem->product_id);
+                //     if ($product && $product->inventory) {
+                //         $inventoryUpdates[] = [
+                //             'inventory_id' => $product->inventory->id,
+                //             'new_quantity' => $product->inventory->quantity + $deletedItem->quantity
+                //         ];
+                //     }
+                // }
             }
 
             foreach ($updateData as $data) {
@@ -351,7 +391,7 @@ class SalesController extends Controller
                         'width_inch' => $data['width_inch'],
                         'height_inch' => $data['height_inch'],
                         'area_sqm' => $data['area_sqm'],
-                        'special_note' => $data['special_note'], // <-- Add this line
+                        'special_note' => $data['special_note'],
                     ]);
             }
 
@@ -359,13 +399,14 @@ class SalesController extends Controller
                 Product_sales::insert($newItems);
             }
 
-            foreach ($inventoryUpdates as $update) {
-                $inventory = Inventory::find($update['inventory_id']);
-                if ($inventory) {
-                    $inventory->update(['quantity' => $update['new_quantity']]);
-                    $this->updateInventoryStatus($inventory);
-                }
-            }
+            // Remove inventory update loop
+            // foreach ($inventoryUpdates as $update) {
+            //     $inventory = Inventory::find($update['inventory_id']);
+            //     if ($inventory) {
+            //         $inventory->update(['quantity' => $update['new_quantity']]);
+            //         $this->updateInventoryStatus($inventory);
+            //     }
+            // }
 
             DB::commit();
         } catch (\Throwable $th) {
@@ -424,6 +465,31 @@ class SalesController extends Controller
                     throw new \Exception("Product or inventory not found for ID: {$item['product_id']}");
                 }
 
+                // --- Reduce product_sales quantity for this sale and product ---
+                $productSale = \App\Models\Product_Sales::where('sales_id', $sales->id)
+                    ->where('product_id', $item['product_id'])
+                    ->first();
+
+                if (!$productSale) {
+                    DB::rollBack();
+                    return response()->json([
+                        'error' => "No product_sales record found for sale_id {$sales->id} and product_id {$item['product_id']}",
+                    ], 400);
+                }
+
+                $newQty = $productSale->quantity - $item['quantity'];
+                if ($newQty < 0) {
+                    DB::rollBack();
+                    return response()->json([
+                        'error' => "Return quantity ({$item['quantity']}) exceeds sold quantity ({$productSale->quantity}) for product ID: {$item['product_id']}",
+                    ], 400);
+                }
+
+                // --- Fix: update using sales_id and product_id, not id ---
+                \App\Models\Product_Sales::where('sales_id', $sales->id)
+                    ->where('product_id', $item['product_id'])
+                    ->update(['quantity' => $newQty]);
+
                 $returnItems[] = [
                     'reason' => $item['reason'],
                     'quantity' => $item['quantity'],
@@ -458,7 +524,7 @@ class SalesController extends Controller
             DB::commit();
 
             return response()->json([
-                'message' => 'Items returned and inventory updated successfully',
+                'message' => 'Items returned and inventory/product sales updated successfully',
                 'data' => [
                     'returns' => $returnItems,
                     'updated_products' => $products->map(function($product) {
@@ -473,6 +539,8 @@ class SalesController extends Controller
 
         } catch (\Throwable $th) {
             DB::rollBack();
+            // Log the error for debugging
+            \Log::error('Return error: '.$th->getMessage(), ['trace' => $th->getTraceAsString()]);
             return response()->json([
                 'error' => 'An error occurred while processing the return',
                 'details' => $th->getMessage()
@@ -489,7 +557,8 @@ class SalesController extends Controller
         $updateData = [];
         $newItems = [];
         $deleteIds = [];
-        $inventoryUpdates = [];
+        // Remove inventoryUpdates
+        // $inventoryUpdates = [];
         $currentTimeStamp = now();
 
         $productIds = collect($request->get('items'))->pluck('product_id')->unique();
@@ -515,23 +584,23 @@ class SalesController extends Controller
                 $areaSqm = round($widthInch * $heightInch * 0.00064516, 2);
             }
 
-            $specialNote = isset($newItem['specialNote']) ? $newItem['specialNote'] : null; // <-- Add this line
+            $specialNote = isset($newItem['specialNote']) ? $newItem['specialNote'] : null;
 
             if (isset($product_sales[$newItem['product_id']])) {
                 $existingItem = $product_sales[$newItem['product_id']];
                 $quantityDiff = $newItem['quantity'] - $existingItem->quantity;
 
-                if ($quantityDiff !== 0) {
-                    if ($quantityDiff > 0 && $inventory->quantity < $quantityDiff) {
-                        throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
-                    }
-
-                    $newQuantity = $inventory->quantity - $quantityDiff;
-                    $inventoryUpdates[] = [
-                        'inventory_id' => $inventory->id,
-                        'new_quantity' => $newQuantity
-                    ];
-                }
+                // Remove inventory quantity update
+                // if ($quantityDiff !== 0) {
+                //     if ($quantityDiff > 0 && $inventory->quantity < $quantityDiff) {
+                //         throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
+                //     }
+                //     $newQuantity = $inventory->quantity - $quantityDiff;
+                //     $inventoryUpdates[] = [
+                //         'inventory_id' => $inventory->id,
+                //         'new_quantity' => $newQuantity
+                //     ];
+                // }
 
                 $updateData[] = [
                     'product_id' => $newItem['product_id'],
@@ -541,14 +610,15 @@ class SalesController extends Controller
                     'width_inch' => $widthInch,
                     'height_inch' => $heightInch,
                     'area_sqm' => $areaSqm,
-                    'special_note' => $specialNote, // <-- Add this line
+                    'special_note' => $specialNote,
                 ];
 
                 unset($product_sales[$newItem['product_id']]);
             } else {
-                if ($inventory->quantity < $newItem['quantity']) {
-                    throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
-                }
+                // Remove inventory quantity check and update
+                // if ($inventory->quantity < $newItem['quantity']) {
+                //     throw new \Exception("Not enough stock for Product ID {$newItem['product_id']}");
+                // }
 
                 $newItems[] = [
                     'product_id' => $newItem['product_id'],
@@ -558,15 +628,15 @@ class SalesController extends Controller
                     'width_inch' => $widthInch,
                     'height_inch' => $heightInch,
                     'area_sqm' => $areaSqm,
-                    'special_note' => $specialNote, // <-- Add this line
+                    'special_note' => $specialNote,
                     'created_at' => $currentTimeStamp,
                     'updated_at' => $currentTimeStamp
                 ];
 
-                $inventoryUpdates[] = [
-                    'inventory_id' => $inventory->id,
-                    'new_quantity' => $inventory->quantity - $newItem['quantity']
-                ];
+                // $inventoryUpdates[] = [
+                //     'inventory_id' => $inventory->id,
+                //     'new_quantity' => $inventory->quantity - $newItem['quantity']
+                // ];
             }
         }
 
@@ -576,15 +646,16 @@ class SalesController extends Controller
                 ->where('sales_id', $sales['id'])
                 ->delete();
 
-            foreach ($product_sales as $deletedItem) {
-                $product = Product::find($deletedItem->product_id);
-                if ($product && $product->inventory) {
-                    $inventoryUpdates[] = [
-                        'inventory_id' => $product->inventory->id,
-                        'new_quantity' => $product->inventory->quantity + $deletedItem->quantity
-                    ];
-                }
-            }
+            // Only update inventory for deleted items if needed (not required for order placement)
+            // foreach ($product_sales as $deletedItem) {
+            //     $product = Product::find($deletedItem->product_id);
+            //     if ($product && $product->inventory) {
+            //         $inventoryUpdates[] = [
+            //             'inventory_id' => $product->inventory->id,
+            //             'new_quantity' => $product->inventory->quantity + $deletedItem->quantity
+            //         ];
+            //     }
+            // }
         }
 
         foreach ($updateData as $data) {
@@ -596,7 +667,7 @@ class SalesController extends Controller
                     'width_inch' => $data['width_inch'],
                     'height_inch' => $data['height_inch'],
                     'area_sqm' => $data['area_sqm'],
-                    'special_note' => $data['special_note'], // <-- Add this line
+                    'special_note' => $data['special_note'],
                 ]);
         }
 
@@ -604,13 +675,14 @@ class SalesController extends Controller
             Product_sales::insert($newItems);
         }
 
-        foreach ($inventoryUpdates as $update) {
-            $inventory = Inventory::find($update['inventory_id']);
-            if ($inventory) {
-                $inventory->update(['quantity' => $update['new_quantity']]);
-                $this->updateInventoryStatus($inventory);
-            }
-        }
+        // Remove inventory update loop
+        // foreach ($inventoryUpdates as $update) {
+        //     $inventory = Inventory::find($update['inventory_id']);
+        //     if ($inventory) {
+        //         $inventory->update(['quantity' => $update['new_quantity']]);
+        //         $this->updateInventoryStatus($inventory);
+        //     }
+        // }
     }
 
     private function updateInventoryStatus($inventory)
@@ -735,6 +807,7 @@ class SalesController extends Controller
             'payment_distribution' => $paymentDistribution
         ]);
     }
+
 
     // Add this new method for completing pending payments
     public function completePayment(Request $request, $id)

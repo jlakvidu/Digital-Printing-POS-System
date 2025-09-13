@@ -16,7 +16,9 @@ class SupplierPaymentTransaction extends Model
         'check_number',
         'bank_name',
         'notes',
-        'paid_at'
+        'paid_at',
+        'due_date',      // Add due date
+        'check_date',    // Add check date
     ];
 
     public function group()

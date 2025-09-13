@@ -1,6 +1,6 @@
 <script setup>
 import Button from '@/Components/Button.vue'
-import { ref, onUnmounted, computed, onMounted, watch } from 'vue'
+import { ref, onUnmounted, computed, onMounted, watch, nextTick } from 'vue'
 import { connection } from '@/api/axios'
 import Swal from 'sweetalert2'
 import { router, usePage } from '@inertiajs/vue3'
@@ -12,12 +12,12 @@ const credentials = ref({
   email: "",
   password: "",
   confirmPassword: "",
-  agreeToTerms: false,
 });
 const showPassword = ref(false);
 const showConfirmPassword = ref(false); // Added missing ref
 const passwordsMatch = ref(true);
 const formIsValid = ref(false);
+const nameHasSpecialChars = ref(false);
 
 const circles = ref([
   {
@@ -198,20 +198,21 @@ const startAnimation = () => {
 const validateForm = () => {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const passwordRegex = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{8,}$/;
+  const nameRegex = /^[A-Za-z\s]+$/;
 
-  const isNameValid = credentials.value.name.length >= 3;
+  nameHasSpecialChars.value = !!credentials.value.name && !nameRegex.test(credentials.value.name);
+
+  const isNameValid = credentials.value.name.length >= 3 && !nameHasSpecialChars.value;
   const isEmailValid = emailRegex.test(credentials.value.email);
   const isPasswordValid = passwordRegex.test(credentials.value.password);
   const isConfirmPasswordValid =
     credentials.value.password === credentials.value.confirmPassword;
-  const isTermsAccepted = credentials.value.agreeToTerms;
 
   formIsValid.value =
     isNameValid &&
     isEmailValid &&
     isPasswordValid &&
-    isConfirmPasswordValid &&
-    isTermsAccepted;
+    isConfirmPasswordValid;
 };
 
 const validatePasswords = () => {
@@ -234,11 +235,6 @@ const navigateToSignin = () => {
 
 const handleSignUp = async () => {
   if (!passwordsMatch.value) return;
-
-  if (!credentials.value.agreeToTerms) {
-    error.value = "Please agree to the Terms of Service";
-    return;
-  }
 
   try {
     loading.value = true;
@@ -278,6 +274,21 @@ const handleSignUp = async () => {
     loading.value = false;
   }
 };
+
+// Add ref for scrollable container
+const leftContentRef = ref(null)
+
+// Scroll functions for left side
+const scrollLeftContent = (direction) => {
+  const el = leftContentRef.value
+  if (!el) return
+  const scrollAmount = 100 // px per click
+  if (direction === 'up') {
+    el.scrollBy({ top: -scrollAmount, behavior: 'smooth' })
+  } else {
+    el.scrollBy({ top: scrollAmount, behavior: 'smooth' })
+  }
+}
 </script>
 
 <template>
@@ -286,11 +297,16 @@ const handleSignUp = async () => {
     style="background-color: #242424"
   >
     <div class="grid lg:grid-cols-2 w-full h-screen">
+      <!-- Left side (image/info) with scroll and buttons -->
       <div
         class="hidden lg:flex flex-col justify-between p-12 relative overflow-hidden h-screen"
         style="background-color: #050a24"
       >
-        <div class="relative z-10 flex flex-col">
+        <div
+          ref="leftContentRef"
+          class="relative z-10 flex flex-col overflow-y-auto custom-scrollbar"
+          style="max-height: 90vh; scroll-behavior: smooth;"
+        >
           <div>
             <h1 class="text-3xl font-bold text-white mb-8">
               Weads Horana Pvt Ltd
@@ -312,6 +328,27 @@ const handleSignUp = async () => {
               </p>
             </div>
           </div>
+        </div>
+        <!-- Professional Scroll buttons -->
+        <div class="absolute right-8 top-1/2 flex flex-col gap-4 z-30" style="transform: translateY(-50%);">
+          <button
+            @click="scrollLeftContent('up')"
+            class="scroll-btn"
+            aria-label="Scroll up"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 7v10m0 0l-5-5m5 5l5-5" />
+            </svg>
+          </button>
+          <button
+            @click="scrollLeftContent('down')"
+            class="scroll-btn"
+            aria-label="Scroll down"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 17V7m0 0l-5 5m5-5l5 5" />
+            </svg>
+          </button>
         </div>
         <div
           class="absolute inset-0 bg-gradient-to-br from-blue-600/20 to-transparent"
@@ -382,7 +419,7 @@ const handleSignUp = async () => {
                   @input="validateForm"
                   class="w-full px-4 py-3 rounded-lg bg-gray-800 border border-gray-700 text-white focus:outline-none"
                   :class="
-                    credentials.name.length >= 3
+                    credentials.name.length >= 3 && !nameHasSpecialChars
                       ? 'focus:border-blue-500'
                       : 'focus:border-red-500'
                   "
@@ -394,6 +431,12 @@ const handleSignUp = async () => {
                   class="text-red-500 text-sm mt-1"
                 >
                   Name must be at least 3 characters
+                </div>
+                <div
+                  v-if="nameHasSpecialChars"
+                  class="text-red-500 text-sm mt-1"
+                >
+                  Name cannot contain special characters or numbers
                 </div>
               </div>
 
@@ -554,30 +597,6 @@ const handleSignUp = async () => {
                 </div>
               </div>
 
-              <div class="flex items-center">
-                <input
-                  id="agreeToTerms"
-                  type="checkbox"
-                  v-model="credentials.agreeToTerms"
-                  required
-                  class="h-4 w-4 rounded bg-gray-800 border-gray-700 text-blue-600 focus:ring-blue-500"
-                  :disabled="loading"
-                />
-                <label
-                  for="agreeToTerms"
-                  class="ml-2 block text-sm text-gray-300"
-                >
-                  I agree to the
-                  <a href="#" class="text-blue-400 hover:text-blue-300"
-                    >Terms of Service</a
-                  >
-                  and
-                  <a href="#" class="text-blue-400 hover:text-blue-300"
-                    >Privacy Policy</a
-                  >
-                </label>
-              </div>
-
               <button
                 type="submit"
                 :disabled="loading || !formIsValid"
@@ -608,5 +627,41 @@ const handleSignUp = async () => {
 .blur-3xl {
   --tw-blur: blur(64px);
   filter: var(--tw-blur);
+}
+/* Custom scrollbar for left content */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #374151;
+  border-radius: 4px;
+}
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #374151 #1e293b;
+}
+/* Professional Scroll buttons */
+.scroll-btn {
+  @apply flex items-center justify-center rounded-full shadow-xl transition-all duration-200;
+  background: rgba(30, 41, 59, 0.55);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(59, 130, 246, 0.15);
+  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.18);
+  width: 3.2rem;
+  height: 3.2rem;
+  color: #fff;
+  outline: none;
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+.scroll-btn:hover, .scroll-btn:focus {
+  background: rgba(59, 130, 246, 0.7);
+  box-shadow: 0 12px 32px 0 rgba(59, 130, 246, 0.25);
+  transform: translateY(-2px) scale(1.07);
+  color: #fff;
+}
+.scroll-btn:active {
+  background: rgba(59, 130, 246, 0.9);
+  transform: scale(0.97);
 }
 </style>

@@ -77,105 +77,108 @@ const clearHoveredSection = () => {
 </script>
 
 <template>
-  <div class="fixed top-0 left-0 h-full transform transition-all duration-300 ease-in-out z-[60]"
-       :class="[isVisible ? 'translate-x-0 shadow-2xl' : '-translate-x-full']"
-       @mouseleave="emit('closeSidebar')">
-    <div class="w-80 h-full bg-slate-900 flex flex-col relative overflow-hidden">
-      <!-- Animated Background Elements -->
-      <div class="absolute inset-0 overflow-hidden pointer-events-none">
-        <div class="floating-circle top-20 -left-8 w-16 h-16 bg-blue-500/10"></div>
-        <div class="floating-circle top-60 -right-8 w-20 h-20 bg-indigo-500/10"></div>
-        <div class="floating-circle bottom-40 left-20 w-12 h-12 bg-cyan-500/10"></div>
-      </div>
-
-      <!-- Header with status indicator -->
-      <div class="px-6 py-6 bg-slate-800/50 backdrop-blur-sm border-b border-slate-700/50 relative">
-        <!-- Add status indicator -->
-        <div class="absolute top-4 right-4 flex items-center space-x-2">
-          <span class="animate-pulse w-2 h-2 bg-green-400 rounded-full"></span>
-          <span class="text-xs text-green-400">Online</span>
+  <div>
+    <!-- Overlay for dark background, closes sidebar on click -->
+    <div
+      v-if="isVisible"
+      class="fixed inset-0 bg-black bg-opacity-40 z-[59] transition-opacity duration-300"
+      @click="emit('closeSidebar')"
+    ></div>
+    <!-- Sidebar -->
+    <div class="fixed top-0 left-0 h-full transform transition-all duration-300 ease-in-out z-[60]"
+         :class="[isVisible ? 'translate-x-0 shadow-2xl' : '-translate-x-full']">
+      <div class="w-80 h-full bg-slate-900 flex flex-col relative overflow-hidden">
+        <!-- Animated Background Elements -->
+        <div class="absolute inset-0 overflow-hidden pointer-events-none">
+          <div class="floating-circle top-20 -left-8 w-16 h-16 bg-blue-500/10"></div>
+          <div class="floating-circle top-60 -right-8 w-20 h-20 bg-indigo-500/10"></div>
+          <div class="floating-circle bottom-40 left-20 w-12 h-12 bg-cyan-500/10"></div>
         </div>
-        <div class="flex items-center space-x-3">
-          <div class="relative">
-            <div class="absolute -inset-0.5 bg-gradient-to-r from-indigo-500 to-blue-500 rounded-lg blur opacity-30"></div>
-            <div class="relative bg-slate-800 p-2 rounded-lg ring-1 ring-slate-700/50">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-              </svg>
+
+        <!-- Header with status indicator -->
+        <div class="px-6 py-6 bg-slate-800/50 backdrop-blur-sm border-b border-slate-700/50 relative flex items-center justify-between">
+          <div class="flex items-center space-x-3">
+            <div class="relative">
+              <div class="absolute -inset-0.5 bg-gradient-to-r from-indigo-500 to-blue-500 rounded-lg blur opacity-30"></div>
+              <div class="relative bg-slate-800 p-2 rounded-lg ring-1 ring-slate-700/50">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+                </svg>
+              </div>
+            </div>
+            <div class="flex flex-col">
+              <span class="text-lg font-bold text-white tracking-tight">
+                  Weads
+                <span class="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-blue-400 font-extrabold">Horana</span>
+              </span>
+              <span class="text-xs font-medium text-slate-400">Cashier Panel</span>
             </div>
           </div>
-          <div class="flex flex-col">
-            <span class="text-lg font-bold text-white tracking-tight">
-                Weads
-              <span class="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-blue-400 font-extrabold">Horana</span>
-            </span>
-            <span class="text-xs font-medium text-slate-400">Cashier Panel</span>
-          </div>
+          <!-- Close button for mobile/small screens -->
+          <button @click="emit('closeSidebar')"
+                  class="lg:hidden p-2 text-gray-400 hover:text-white transition-colors rounded-lg hover:bg-gray-700/50">
+            <XMarkIcon class="w-6 h-6" />
+          </button>
         </div>
-      </div>
 
-      <!-- Menu Sections with enhanced animations -->
-      <div class="flex-grow overflow-y-auto custom-scrollbar px-4 py-6 relative">
-        <div class="absolute top-0 left-0 w-full h-12 bg-gradient-to-b from-slate-900 to-transparent z-10 pointer-events-none"></div>
-        <div v-for="(section, index) in menuSections"
-             :key="section.title"
-             class="mb-8"
-             @mouseenter="setHoveredSection(index)"
-             @mouseleave="clearHoveredSection()">
-          <div class="flex items-center space-x-2 px-2 mb-4">
-            <component :is="section.icon" class="w-4 h-4 text-slate-400" />
-            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">{{ section.title }}</span>
-            <div class="flex-grow h-px bg-gradient-to-r from-slate-700/50 to-transparent"></div>
-          </div>
+        <!-- Menu Sections with enhanced animations -->
+        <div class="flex-grow overflow-y-auto custom-scrollbar px-4 py-6 relative">
+          <div class="absolute top-0 left-0 w-full h-12 bg-gradient-to-b from-slate-900 to-transparent z-10 pointer-events-none"></div>
+          <div v-for="(section, index) in menuSections"
+               :key="section.title"
+               class="mb-8"
+               @mouseenter="setHoveredSection(index)"
+               @mouseleave="clearHoveredSection()">
+            <div class="flex items-center space-x-2 px-2 mb-4">
+              <component :is="section.icon" class="w-4 h-4 text-slate-400" />
+              <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">{{ section.title }}</span>
+              <div class="flex-grow h-px bg-gradient-to-r from-slate-700/50 to-transparent"></div>
+            </div>
 
-          <div v-for="item in section.items"
-               :key="item.name"
-               class="relative group mb-3">
-            <div v-if="currentRoute === item.route"
-                 class="absolute inset-y-0 -left-4 w-1 bg-gradient-to-b from-indigo-500 to-blue-500 rounded-r"></div>
+            <div v-for="item in section.items"
+                 :key="item.name"
+                 class="relative group mb-3">
+              <div v-if="currentRoute === item.route"
+                   class="absolute inset-y-0 -left-4 w-1 bg-gradient-to-b from-indigo-500 to-blue-500 rounded-r"></div>
 
-            <div class="flex items-center px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-200"
-                 :class="{
-                   'bg-gradient-to-r from-indigo-500/10 to-blue-500/10 text-white': currentRoute === item.route,
-                   'hover:bg-slate-800/80 text-slate-300 hover:text-white': currentRoute !== item.route
-                 }"
-                 @click="navigateTo(item.route)">
-              <component :is="item.icon"
-                        :class="[
-                          'w-5 h-5 mr-3 transition-all duration-200',
-                          currentRoute === item.route ? 'text-blue-400' : 'text-slate-400 group-hover:text-blue-400'
-                        ]" />
-              <span class="font-medium text-sm">{{ item.name }}</span>
-
-              <div v-if="item.name === 'Order List'"
-                   class="ml-auto bg-gradient-to-r from-indigo-500 to-blue-500 text-white text-xs font-medium px-2 py-0.5 rounded-full">
-                5
+              <div class="flex items-center px-3 py-2.5 rounded-lg cursor-pointer transition-all duration-200"
+                   :class="{
+                     'bg-gradient-to-r from-indigo-500/10 to-blue-500/10 text-white': currentRoute === item.route,
+                     'hover:bg-slate-800/80 text-slate-300 hover:text-white': currentRoute !== item.route
+                   }"
+                   @click="navigateTo(item.route)">
+                <component :is="item.icon"
+                          :class="[
+                            'w-5 h-5 mr-3 transition-all duration-200',
+                            currentRoute === item.route ? 'text-blue-400' : 'text-slate-400 group-hover:text-blue-400'
+                          ]" />
+                <span class="font-medium text-sm">{{ item.name }}</span>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Footer with activity indicators -->
-      <div class="mt-auto border-t border-slate-800 p-4 bg-slate-900/50 backdrop-blur-sm">
-        <div class="flex items-center justify-between mb-3 px-2">
-          <div class="flex items-center space-x-2">
-            <span class="relative flex h-2 w-2">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
-            </span>
-            <span class="text-xs text-slate-400">System Active</span>
+        <!-- Footer with activity indicators -->
+        <div class="mt-auto border-t border-slate-800 p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div class="flex items-center justify-between mb-3 px-2">
+            <div class="flex items-center space-x-2">
+              <span class="relative flex h-2 w-2">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
+              </span>
+              <span class="text-xs text-slate-400">System Active</span>
+            </div>
+            <div class="text-xs text-slate-400">v1.0.0</div>
           </div>
-          <div class="text-xs text-slate-400">v1.0.0</div>
-        </div>
 
-        <button @click="handleLogout"
-                class="w-full flex items-center px-4 py-2.5 rounded-lg transition-all duration-200
-                       text-slate-300 hover:text-white bg-slate-800/50 hover:bg-red-500/10
-                       border border-slate-700/50 hover:border-red-500/30 group">
-          <ArrowRightOnRectangleIcon class="w-5 h-5 mr-3 text-red-400" />
-          <span class="font-medium text-sm">Log out</span>
-        </button>
+          <button @click="handleLogout"
+                  class="w-full flex items-center px-4 py-2.5 rounded-lg transition-all duration-200
+                         text-slate-300 hover:text-white bg-slate-800/50 hover:bg-red-500/10
+                         border border-slate-700/50 hover:border-red-500/30 group">
+            <ArrowRightOnRectangleIcon class="w-5 h-5 mr-3 text-red-400" />
+            <span class="font-medium text-sm">Log out</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

@@ -1,6 +1,7 @@
 <script setup>
 import Header from "./Header.vue";
 import Sidebar from "./Sidebar.vue";
+import SidebarCashier from "./Sidebar-cashier.vue";
 import { onMounted, onActivated, ref, computed } from "vue";
 import { storeToRefs } from 'pinia'
 import { useDashboardStore } from '@/stores/dashboard'
@@ -18,6 +19,7 @@ import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 ChartJS.register(ArcElement, Tooltip, Legend);
 
 const isSidebarVisible = ref(false);
+const isSidebarCashierVisible = ref(false);
 const dashboardStore = useDashboardStore()
 const { dashboardStats, chartData, recentTransactions, isLoading } = storeToRefs(dashboardStore)
 
@@ -25,10 +27,15 @@ const { dashboardStats, chartData, recentTransactions, isLoading } = storeToRefs
 const safeChartData = computed(() => chartData.value && Object.keys(chartData.value).length > 0
   ? chartData.value
   : {
-      labels: ['Cash', 'Card', 'Other'],
+      labels: ['CASH', 'CARD', 'CHECK', 'ONLINE'],
       datasets: [{
-        data: [0, 0, 0],
-        backgroundColor: ['#22c55e', '#0ea5e9', '#a855f7'],
+        data: [0, 0, 0, 0],
+        backgroundColor: [
+          '#22c55e', // CASH
+          '#0ea5e9', // CARD
+          '#fbbf24', // CHECK
+          '#ef4444', // ONLINE
+        ],
       }]
     }
 )
@@ -52,6 +59,14 @@ const showSidebar = () => {
   isSidebarVisible.value = true;
 };
 
+const handleSidebarToggle = () => {
+  isSidebarVisible.value = true;
+};
+
+const handleSidebarCashierToggle = () => {
+  isSidebarCashierVisible.value = true;
+};
+
 const chartOptions = {
   responsive: true,
   maintainAspectRatio: false,
@@ -70,9 +85,12 @@ const getPaymentMethodStyle = (method) => {
   switch (method) {
     case 'CASH':
       return 'bg-green-500/10 text-green-400';
-    case 'CREDIT_CARD':
-    case 'DEBIT_CARD':
+    case 'CARD':
       return 'bg-blue-500/10 text-blue-400';
+    case 'CHECK':
+      return 'bg-yellow-500/10 text-yellow-400';
+    case 'ONLINE':
+      return 'bg-red-500/10 text-red-400';
     default:
       return 'bg-purple-500/10 text-purple-400';
   }
@@ -96,9 +114,18 @@ const userName = computed(() => {
   return user.name || 'User';
 });
 
+// NOTE: Never set or update 'last_login' in this file. Only read from localStorage.
 const lastLogin = computed(() => {
-  const now = new Date()
-  return now.toLocaleString()
+  const raw = localStorage.getItem('last_login')
+  if (!raw) return 'N/A'
+  // Try to parse as date and return only the date part
+  const d = new Date(raw)
+  if (!isNaN(d)) {
+    // Format as YYYY-MM-DD or locale date string
+    return d.toLocaleDateString()
+  }
+  // fallback: try to extract date part from string
+  return raw.split(',')[0]
 });
 
 const refreshRecentTransactions = async () => {
@@ -137,7 +164,11 @@ onActivated(() => {
     ></div>
 
     <Sidebar :isVisible="isSidebarVisible" @closeSidebar="closeSidebar" />
-    <Header @toggleSidebar="toggleSidebar" />
+    <SidebarCashier :isVisible="isSidebarCashierVisible" @closeSidebar="() => isSidebarCashierVisible.value = false" />
+    <Header 
+      @toggleSidebar="handleSidebarToggle"
+      @toggleSidebarCashier="handleSidebarCashierToggle"
+    />
     <div class="w-full p-4 lg:p-8 pt-28 lg:pt-28">
       <div v-if="dashboardError" class="text-red-500 text-center mb-8">
         {{ dashboardError }}

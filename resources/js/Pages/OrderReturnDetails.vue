@@ -153,7 +153,7 @@ const filteredReturnItems = computed(() => {
         case 'custom':
           const start = customStartDate.value ? new Date(customStartDate.value) : null
           const end = customEndDate.value ? new Date(customEndDate.value) : null
-          
+
           if (start && end) {
             // Set end date to end of day
             end.setHours(23, 59, 59, 999)
@@ -172,7 +172,7 @@ const filteredReturnItems = computed(() => {
 
     switch (sortField.value) {
       case 'id':
-        return sortDirection.value === 'asc' 
+        return sortDirection.value === 'asc'
           ? parseInt(a.id) - parseInt(b.id)
           : parseInt(b.id) - parseInt(a.id)
       case 'date':
@@ -386,10 +386,10 @@ const formatTime = (dateString) => {
     <div class="fixed left-0 top-0 w-2 h-full z-[55] hover-trigger" @mouseenter="showSidebar"></div>
 
     <!-- Conditionally render sidebar based on admin status -->
-    <SidebarCashier 
+    <SidebarCashier
       v-if="!isAdmin"
-      :isVisible="isSidebarVisible" 
-      @closeSidebar="closeSidebar" 
+      :isVisible="isSidebarVisible"
+      @closeSidebar="closeSidebar"
     />
     <Sidebar
       v-else
@@ -679,10 +679,7 @@ const formatTime = (dateString) => {
                   </td>
                   <td class="py-4 px-4 font-medium">{{ item.quantity }}</td>
                   <td class="py-4 px-4">
-                    <div class="flex flex-col">
-                      <span>{{ formatDate(item.created_at) }}</span>
-                      <span class="text-xs text-gray-400 mt-1">{{ formatTime(item.created_at) }}</span>
-                    </div>
+                    {{ formatDate(item.created_at) }}
                   </td>
                   <td class="py-4 px-4">
                     <div v-if="item.sales_id" class="text-[#3b82f6] font-medium">

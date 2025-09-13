@@ -50,11 +50,12 @@ const validateInput = (field, value) => {
             }
             break
         case 'contact':
-            const phoneRegex = /^[0-9\s\-\+]{7,15}$/
+            // Only allow exactly 10 digits, no spaces or symbols
+            const tenDigitRegex = /^\d{10}$/
             if (!value.trim()) {
                 formErrors.value.contact = 'Contact number is required'
-            } else if (!phoneRegex.test(value.trim())) {
-                formErrors.value.contact = 'Invalid phone number format'
+            } else if (!tenDigitRegex.test(value.trim())) {
+                formErrors.value.contact = 'Contact number must be exactly 10 digits'
             } else {
                 formErrors.value.contact = ''
             }
@@ -335,19 +336,19 @@ const filteredSuppliers = computed(() => {
 
 const isValidNewSupplier = computed(() => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const phoneRegex = /^[0-9\s\-\+]{7,15}$/
+    const tenDigitRegex = /^\d{10}$/
 
     return newSupplier.value.companyName.trim() !== '' &&
-           phoneRegex.test(newSupplier.value.contact.trim()) &&
+           tenDigitRegex.test(newSupplier.value.contact.trim()) &&
            emailRegex.test(newSupplier.value.email.trim())
 })
 
 const isValidEditSupplier = computed(() => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const phoneRegex = /^[0-9\s\-\+]{7,15}$/
+    const tenDigitRegex = /^\d{10}$/
 
     return editingSupplier.value.companyName?.trim() !== '' &&
-           phoneRegex.test(editingSupplier.value.contact?.trim()) &&
+           tenDigitRegex.test(editingSupplier.value.contact?.trim()) &&
            emailRegex.test(editingSupplier.value.email?.trim())
 })
 
@@ -580,7 +581,7 @@ const handleEditSubmit = () => {
                                                         formErrors.contact ? 'border-red-500' : 'border-gray-600',
                                                         !formErrors.contact && newSupplier.contact ? 'border-blue-500' : ''
                                                     ]"
-                                                    placeholder="555-123-4567"
+                                                    placeholder="10 digit number"
                                                     required>
                                             </div>
                                             <p v-if="formErrors.contact" class="mt-1 text-sm text-red-500">{{ formErrors.contact }}</p>
@@ -706,7 +707,7 @@ const handleEditSubmit = () => {
                                                         formErrors.contact ? 'border-red-500' : 'border-gray-600',
                                                         !formErrors.contact && editingSupplier.contact ? 'border-purple-500' : ''
                                                     ]"
-                                                    placeholder="555-123-4567"
+                                                    placeholder="5551234567"
                                                     required>
                                             </div>
                                             <p v-if="formErrors.contact" class="mt-1 text-sm text-red-500">{{ formErrors.contact }}</p>
